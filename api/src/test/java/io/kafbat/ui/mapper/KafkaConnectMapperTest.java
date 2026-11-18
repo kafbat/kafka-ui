@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.kafbat.ui.config.ClustersProperties;
 import io.kafbat.ui.connect.model.ClusterInfo;
+import io.kafbat.ui.connect.model.ConnectorOffset;
+import io.kafbat.ui.connect.model.ConnectorOffsets;
 import io.kafbat.ui.model.ConnectDTO;
 import io.kafbat.ui.model.ConnectorDTO;
 import io.kafbat.ui.model.ConnectorStateDTO;
@@ -13,8 +15,10 @@ import io.kafbat.ui.model.TaskDTO;
 import io.kafbat.ui.model.TaskIdDTO;
 import io.kafbat.ui.model.TaskStatusDTO;
 import io.kafbat.ui.model.connect.InternalConnectorInfo;
+import io.kafbat.ui.service.metrics.scrape.KafkaConnectState.MirrorSourceOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.Test;
@@ -116,5 +120,29 @@ class KafkaConnectMapperTest {
     assertThat(kafkaConnect).isNotNull();
     assertThat(kafkaConnect).isEqualTo(connectDto);
 
+  }
+
+  @Test
+  void toScrapeStateMapsTaskStatuses() {
+    var running = new TaskStatusDTO().id(0).state(ConnectorTaskStatusDTO.RUNNING).workerId("w1");
+    var connector = InternalConnectorInfo.builder()
+        .connector(new ConnectorDTO().name("conn1"))
+        .tasks(List.of(new TaskDTO().status(running), new TaskDTO()))
+        .topics(List.of())
+        .build();
+    assertThat(new KafkaConnectMapperImpl().toScrapeState(connector).tasks()).containsExactly(running);
+  }
+
+  @Test
+  void toMirrorSourceOffsetsSkipsNonMirrorEntries() {
+    var offsets = new ConnectorOffsets().offsets(List.of(
+        new ConnectorOffset()
+            .partition(Map.of("cluster", "src", "topic", "t1", "partition", 3))
+            .offset(Map.of("offset", 42L)),
+        new ConnectorOffset()
+            .partition(Map.of("filename", "/tmp/x"))
+            .offset(Map.of("position", 1))));
+    assertThat(new KafkaConnectMapperImpl().toMirrorSourceOffsets(offsets))
+        .containsExactly(new MirrorSourceOffset("src", "t1", 3, 42L));
   }
 }

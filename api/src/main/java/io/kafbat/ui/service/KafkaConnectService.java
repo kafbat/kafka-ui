@@ -158,7 +158,7 @@ public class KafkaConnectService {
                             e.getKey()
                         ).map(topics ->
                             kafkaConnectMapper.fromClient(connect, e.getValue(), topics.getTopics())
-                        )
+                        ).flatMap(i -> withMirrorSourceOffsets(cluster, connect.getName(), i))
                     )
             ).collectList().map(connectors -> kafkaConnectMapper.toScrapeState(connect, connectors))
     );
@@ -393,6 +393,21 @@ public class KafkaConnectService {
                             ).map(kafkaConnectMapper::fullConnectorInfo).toList()
                 )
         ).flatMap(Flux::fromIterable);
+  }
+
+  private Mono<InternalConnectorInfo> withMirrorSourceOffsets(KafkaCluster cluster, String connectName,
+                                                              InternalConnectorInfo info) {
+    if (info.getConfig() == null
+        || !String.valueOf(info.getConfig().get("connector.class")).endsWith("MirrorSourceConnector")) {
+      return Mono.just(info);
+    }
+    return api(cluster, connectName)
+        .mono(c -> c.getConnectorOffsets(info.getConnector().getName()))
+        .map(offsets -> info.toBuilder()
+            .mirrorSourceOffsets(kafkaConnectMapper.toMirrorSourceOffsets(offsets))
+            .build())
+        .onErrorResume(_ -> Mono.just(info))
+        .defaultIfEmpty(info);
   }
 
   private InternalConnectorInfo checkConsumerGroup(KafkaCluster cluster, InternalConnectorInfo info) {
