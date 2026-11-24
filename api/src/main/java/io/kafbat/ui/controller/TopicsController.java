@@ -205,7 +205,10 @@ public class TopicsController extends AbstractController implements TopicsApi, M
           var topicsToSkip = ((page != null && page > 0 ? page : 1) - 1) * pageSize;
           ClustersProperties.ClusterFtsProperties ftsProperties = clustersProperties.getFts();
           boolean useFts = ftsProperties.use(fts);
-          Comparator<InternalTopic> comparatorForTopic = getComparatorForTopic(orderBy, useFts);
+          // With an FTS query and no explicit ordering, Lucene relevance order must be preserved.
+          // With an empty query there is no relevance, so fall back to the default name sort.
+          boolean preserveFtsOrder = useFts && search != null && !search.isBlank();
+          Comparator<InternalTopic> comparatorForTopic = getComparatorForTopic(orderBy, preserveFtsOrder);
           var comparator = sortOrder == null || !sortOrder.equals(SortOrderDTO.DESC)
               ? comparatorForTopic : comparatorForTopic.reversed();
 
@@ -243,7 +246,8 @@ public class TopicsController extends AbstractController implements TopicsApi, M
         .build();
 
     ClustersProperties.ClusterFtsProperties ftsProperties = clustersProperties.getFts();
-    Comparator<InternalTopic> comparatorForTopic = getComparatorForTopic(orderBy, ftsProperties.use(fts));
+    boolean preserveFtsOrder = ftsProperties.use(fts) && search != null && !search.isBlank();
+    Comparator<InternalTopic> comparatorForTopic = getComparatorForTopic(orderBy, preserveFtsOrder);
 
     return topicsService
         .getTopics(getCluster(clusterName), search, showInternal, fts)
@@ -411,9 +415,9 @@ public class TopicsController extends AbstractController implements TopicsApi, M
 
   private Comparator<InternalTopic> getComparatorForTopic(
       TopicColumnsToSortDTO orderBy,
-      boolean ftsEnabled) {
+      boolean preserveFtsOrder) {
     var defaultComparator = Comparator.comparing(InternalTopic::getName);
-    if (orderBy == null && ftsEnabled) {
+    if (orderBy == null && preserveFtsOrder) {
       return  (o1, o2) -> 0;
     } else if (orderBy == null) {
       return defaultComparator;
