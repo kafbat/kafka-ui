@@ -12,18 +12,21 @@ import org.springframework.core.io.FileSystemResource;
 class DynamicConfigMapperTest {
 
   @Test
-  void resourceServerSurvivesRoundTrip() {
+  void resourceServerSurvivesRoundTrip() throws Exception {
     var resourceServer = new OAuth2ResourceServerProperties();
     resourceServer.getJwt().setIssuerUri("https://issuer.example.com");
     resourceServer.getJwt().setJwkSetUri("https://issuer.example.com/jwks");
     resourceServer.getJwt().setAudiences(List.of("kafka-ui"));
-    resourceServer.getJwt().setPublicKeyLocation(new FileSystemResource("public.pem"));
+    resourceServer.getJwt().setPublicKeyLocation(new FileSystemResource("/keys/public.pem"));
     resourceServer.getOpaquetoken().setIntrospectionUri("https://issuer.example.com/introspect");
 
-    assertThat(roundTrip(resourceServer))
+    var result = roundTrip(resourceServer);
+    assertThat(result)
         .usingRecursiveComparison()
         .ignoringFields("jwt.publicKeyLocation")
         .isEqualTo(resourceServer);
+    assertThat(result.getJwt().getPublicKeyLocation().getURI())
+        .isEqualTo(resourceServer.getJwt().getPublicKeyLocation().getURI());
   }
 
   @Test

@@ -11,10 +11,11 @@ import io.kafbat.ui.model.RbacPermissionDTO;
 import io.kafbat.ui.model.rbac.Permission;
 import io.kafbat.ui.util.DynamicConfigOperations;
 import java.util.Optional;
+import lombok.SneakyThrows;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.springframework.boot.io.ApplicationResourceLoader;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerProperties;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 
 @Mapper(componentModel = "spring")
@@ -25,8 +26,9 @@ public interface DynamicConfigMapper {
   @Mapping(target = "kafka.clusters[].metrics.store", ignore = true)
   ApplicationConfigPropertiesDTO toDto(DynamicConfigOperations.PropertiesStructure propertiesStructure);
 
+  @SneakyThrows
   default String map(Resource resource) {
-    return resource == null ? null : resource.getFilename();
+    return resource == null ? null : resource.getURI().toString();
   }
 
   @Mapping(source = "metrics.store", target = "metrics.store", ignore = true)
@@ -72,7 +74,7 @@ public interface DynamicConfigMapper {
   }
 
   default Resource mapResource(String filename) {
-    return new FileSystemResource(filename);
+    return ApplicationResourceLoader.get().getResource(filename);
   }
 
   default ActionDTO stringToActionDto(String str) {
