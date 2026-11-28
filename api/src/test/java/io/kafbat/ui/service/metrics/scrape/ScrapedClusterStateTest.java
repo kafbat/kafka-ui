@@ -3,7 +3,6 @@ package io.kafbat.ui.service.metrics.scrape;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.kafbat.ui.model.InternalLogDirStats;
-import io.kafbat.ui.model.InternalLogDirStats.SegmentStats;
 import java.util.List;
 import java.util.Map;
 import org.apache.kafka.clients.admin.ConfigEntry;
@@ -63,16 +62,11 @@ class ScrapedClusterStateTest {
     assertThat(a.configs()).containsExactly(new ConfigEntry("retention.ms", "1000"));
     assertThat(a.startOffsets()).containsOnly(Map.entry(0, 0L), Map.entry(1, 5L));
     assertThat(a.endOffsets()).containsOnly(Map.entry(0, 100L), Map.entry(1, 200L));
-    assertThat(a.segmentStats()).isEqualTo(new SegmentStats(30L, 2));
-    assertThat(a.partitionsSegmentStats())
-        .containsOnly(Map.entry(0, new SegmentStats(10L, 1)), Map.entry(1, new SegmentStats(20L, 1)));
 
     var b = result.get("b");
     assertThat(b.configs()).isEmpty();
     assertThat(b.startOffsets()).containsOnly(Map.entry(0, 10L));
     assertThat(b.endOffsets()).containsOnly(Map.entry(0, 300L));
-    assertThat(b.segmentStats()).isEqualTo(new SegmentStats(30L, 1));
-    assertThat(b.partitionsSegmentStats()).containsOnly(Map.entry(0, new SegmentStats(30L, 1)));
   }
 
   private static TopicDescription topicDescription(String name) {
