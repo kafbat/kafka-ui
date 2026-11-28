@@ -2,7 +2,9 @@ package io.kafbat.ui.util;
 
 import java.time.Duration;
 import lombok.SneakyThrows;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
+import org.springframework.core.io.ResourceLoader;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.introspector.Property;
 import org.yaml.snakeyaml.nodes.NodeTuple;
@@ -14,12 +16,14 @@ public class YamlNullSkipRepresenter extends Representer {
   public YamlNullSkipRepresenter(DumperOptions options) {
     super(options);
     this.representers.put(Duration.class, data -> this.representScalar(Tag.STR, data.toString()));
-    this.multiRepresenters.put(Resource.class, data -> this.representScalar(Tag.STR, uri((Resource) data)));
+    this.multiRepresenters.put(Resource.class, data -> this.representScalar(Tag.STR, location((Resource) data)));
   }
 
   @SneakyThrows
-  private static String uri(Resource resource) {
-    return resource.getURI().toString();
+  public static String location(Resource resource) {
+    return resource instanceof ClassPathResource classpath
+        ? ResourceLoader.CLASSPATH_URL_PREFIX + classpath.getPath()
+        : resource.getURI().toString();
   }
 
   @Override

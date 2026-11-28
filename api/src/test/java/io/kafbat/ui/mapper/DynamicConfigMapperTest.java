@@ -7,6 +7,7 @@ import io.kafbat.ui.util.DynamicConfigOperations.PropertiesStructure;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerProperties;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
 
 class DynamicConfigMapperTest {
@@ -27,6 +28,15 @@ class DynamicConfigMapperTest {
         .isEqualTo(resourceServer);
     assertThat(result.getJwt().getPublicKeyLocation().getURI())
         .isEqualTo(resourceServer.getJwt().getPublicKeyLocation().getURI());
+  }
+
+  @Test
+  void missingClasspathPublicKeyLocationSurvivesRoundTrip() {
+    var resourceServer = new OAuth2ResourceServerProperties();
+    resourceServer.getJwt().setPublicKeyLocation(new ClassPathResource("missing.pem"));
+
+    assertThat(roundTrip(resourceServer).getJwt().getPublicKeyLocation().getDescription())
+        .isEqualTo("class path resource [missing.pem]");
   }
 
   @Test
