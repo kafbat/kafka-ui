@@ -10,7 +10,6 @@ import com.github.victools.jsonschema.generator.OptionPreset;
 import com.github.victools.jsonschema.generator.SchemaGenerator;
 import com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder;
 import com.github.victools.jsonschema.generator.SchemaVersion;
-import io.kafbat.ui.config.ClustersProperties;
 import io.kafbat.ui.controller.TopicsController;
 import io.kafbat.ui.mapper.ClusterMapper;
 import io.kafbat.ui.model.KafkaCluster;
@@ -55,7 +54,7 @@ class McpSpecificationGeneratorTest {
   private static TopicsController topicsController() {
     return new TopicsController(
         mock(TopicsService.class), mock(TopicAnalysisService.class), mock(ClusterMapper.class),
-        mock(ClustersProperties.class), mock(KafkaConnectService.class), mock(AclsService.class)
+        mock(KafkaConnectService.class), mock(AclsService.class)
     );
   }
 

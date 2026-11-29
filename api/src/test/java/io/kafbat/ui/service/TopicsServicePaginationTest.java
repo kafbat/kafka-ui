@@ -72,7 +72,6 @@ class TopicsServicePaginationTest {
           mockTopicsService,
           mock(TopicAnalysisService.class),
           clusterMapper,
-          clustersProperties,
           kafkaConnectService,
           aclService
       );
@@ -186,6 +185,26 @@ class TopicsServicePaginationTest {
             null, null, true, null).block();
 
     assertThat(topics.getBody().getTopics())
+        .isSortedAccordingTo(Comparator.comparing(TopicDTO::getName));
+  }
+
+  @Test
+  void shouldListByNameWhenFtsEnabledWithSearch() {
+    init(
+        IntStream.rangeClosed(1, 100).boxed()
+            .map(Objects::toString)
+            .map(name -> new TopicDescription(name, false, List.of()))
+            .map(topicDescription -> InternalTopic.from(topicDescription, List.of(), null,
+                Metrics.empty(), null, null, "_"))
+            .collect(Collectors.toMap(InternalTopic::getName, Function.identity()))
+    );
+
+    var topics = topicsController
+        .getTopics(LOCAL_KAFKA_CLUSTER_NAME, null, null, null, "1",
+            null, null, true, null).block();
+
+    assertThat(topics.getBody().getTopics())
+        .hasSizeGreaterThan(1)
         .isSortedAccordingTo(Comparator.comparing(TopicDTO::getName));
   }
 
