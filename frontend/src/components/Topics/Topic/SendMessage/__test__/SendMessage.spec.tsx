@@ -7,6 +7,7 @@ import { clusterTopicPath } from 'lib/paths';
 import { validateBySchema } from 'components/Topics/Topic/SendMessage/utils';
 import { internalTopicPayload } from 'lib/fixtures/topics';
 import { useSendMessage, useTopicDetails } from 'lib/hooks/api/topics';
+import { showAlert } from 'lib/errorHandling';
 import { useSerdes } from 'lib/hooks/api/topicMessages';
 import { serdesPayload } from 'lib/fixtures/topicMessages';
 import { MessageFormData } from 'lib/interfaces/message';
@@ -30,6 +31,7 @@ jest.mock('components/Topics/Topic/SendMessage/utils', () => ({
 
 jest.mock('lib/errorHandling', () => ({
   ...jest.requireActual('lib/errorHandling'),
+  showAlert: jest.fn(),
   showServerError: jest.fn(),
 }));
 
@@ -518,6 +520,389 @@ describe('SendMessage', () => {
           valueSerde: 'SchemaRegistry',
           valueSerdeProperties: { subject: 'user-value' },
         })
+      );
+    });
+  });
+
+  describe('JSON formatting and validation', () => {
+    interface AceDomElement extends HTMLElement {
+      env?: {
+        editor?: {
+          session?: {
+            $modeId?: string;
+          };
+          setValue?: (val: string, cursorPos?: number) => void;
+        };
+      };
+    }
+
+    const getEditorMode = (id: string) =>
+      (document.getElementById(id) as AceDomElement | null)?.env?.editor
+        ?.session?.$modeId;
+
+    const getLastAlertCall = () => {
+      const { calls } = (showAlert as Mock).mock;
+      return calls[calls.length - 1] as [
+        string,
+        { id?: string; title?: string; message: React.ReactNode },
+      ];
+    };
+
+    it('renders Format JSON buttons for key, value, and headers fields', async () => {
+      await renderComponent();
+
+      expect(
+        screen.getByRole('button', { name: 'Format JSON for key field' })
+      ).toBeEnabled();
+      expect(
+        screen.getByRole('button', { name: 'Format JSON for value field' })
+      ).toBeEnabled();
+      expect(
+        screen.getByRole('button', { name: 'Format JSON for headers field' })
+      ).toBeEnabled();
+    });
+
+    it('formats key, value, and headers fields including 64-bit integers and submits formatted JSON', async () => {
+      await renderComponent({
+        key: '{"id":9007199254740993}',
+        content: '{"name":"alice","nested":{"active":true,"amount":1.00}}',
+        headers: '{"x-trace":"abc"}',
+        keySerde: 'String',
+        valueSerde: 'String',
+      });
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Format JSON for key field' })
+      );
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Format JSON for value field' })
+      );
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Format JSON for headers field' })
+      );
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Produce Message' })
+      );
+
+      expect(sendTopicMessageMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          key: '{\n  "id": 9007199254740993\n}',
+          value:
+            '{\n  "name": "alice",\n  "nested": {\n    "active": true,\n    "amount": 1.00\n  }\n}',
+          headers: { 'x-trace': 'abc' },
+        })
+      );
+    });
+
+    it('preserves invalid JSON and surfaces Format Error alert with error details', async () => {
+      await renderComponent({
+        key: '{invalid-json',
+        content: 'valid-text',
+        keySerde: 'String',
+        valueSerde: 'String',
+      });
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Format JSON for key field' })
+      );
+
+      const [alertType, alertOptions] = getLastAlertCall();
+      expect(alertType).toBe('error');
+      expect(alertOptions.id).toBe('format-error-key');
+      expect(alertOptions.title).toBe('Format Error');
+      expect(String(alertOptions.message)).toMatch(/^Cannot format Key: .+/);
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Produce Message' })
+      );
+      expect(sendTopicMessageMock).toHaveBeenCalledWith(
+        expect.objectContaining({ key: '{invalid-json' })
+      );
+    });
+
+    it('surfaces warning alert when formatting an empty field', async () => {
+      (useSerdes as jest.Mock).mockImplementation(() => ({
+        data: {
+          key: [{ name: 'String', preferred: true }],
+          value: [{ name: 'String', preferred: true }],
+        },
+      }));
+      await renderComponent();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Format JSON for key field' })
+      );
+
+      expect(showAlert).toHaveBeenCalledWith('warning', {
+        id: 'format-empty-key',
+        title: 'Nothing to format',
+        message: 'Key field is empty',
+      });
+    });
+
+    it('keeps untouched headers undefined when Format JSON is clicked on Headers', async () => {
+      await renderComponent({
+        key: 'k',
+        content: 'v',
+        keySerde: 'String',
+        valueSerde: 'String',
+      });
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Format JSON for headers field' })
+      );
+      expect(showAlert).not.toHaveBeenCalled();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Produce Message' })
+      );
+
+      expect(sendTopicMessageMock).toHaveBeenCalledWith(
+        expect.objectContaining({ headers: undefined })
+      );
+    });
+
+    it('uses json5 mode for JSON values and reverts to text mode when edited to plain text', async () => {
+      await renderComponent({
+        key: '{"id":1}',
+        content: 'plain-text',
+        keySerde: 'String',
+        valueSerde: 'String',
+      });
+
+      expect(getEditorMode('key')).toBe('ace/mode/json5');
+      expect(getEditorMode('content')).toBe('ace/mode/text');
+
+      const keyEditor = document.getElementById('key') as AceDomElement | null;
+      keyEditor?.env?.editor?.setValue?.('plain-text', 1);
+
+      await waitFor(() => {
+        expect(getEditorMode('key')).toBe('ace/mode/text');
+      });
+    });
+
+    it('validates JSON fields before submission only when checkbox is enabled', async () => {
+      await renderComponent({
+        key: 'not-json',
+        content: '{bad-json',
+        keySerde: 'String',
+        valueSerde: 'String',
+      });
+
+      const validateCheckbox = screen.getByRole('checkbox', {
+        name: 'Validate JSON before submission',
+      });
+      expect(validateCheckbox).not.toBeChecked();
+
+      await userEvent.click(validateCheckbox);
+      expect(validateCheckbox).toBeChecked();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Produce Message' })
+      );
+
+      expect(sendTopicMessageMock).not.toHaveBeenCalled();
+      const [alertType, alertOptions] = getLastAlertCall();
+      expect(alertType).toBe('error');
+      expect(alertOptions.title).toBe('Validation Error');
+      const { container } = render(<div>{alertOptions.message}</div>);
+      expect(container).toHaveTextContent(/Invalid JSON in Key field: .+/);
+      expect(container).toHaveTextContent(/Invalid JSON in Value field: .+/);
+
+      await userEvent.click(validateCheckbox);
+      expect(validateCheckbox).not.toBeChecked();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Produce Message' })
+      );
+      expect(sendTopicMessageMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('allows empty optional fields when JSON validation checkbox is enabled', async () => {
+      (useSerdes as jest.Mock).mockImplementation(() => ({
+        data: {
+          key: [{ name: 'String', preferred: true }],
+          value: [{ name: 'String', preferred: true }],
+        },
+      }));
+      await renderComponent({
+        key: '',
+        content: '{"ok":true}',
+        keySerde: 'String',
+        valueSerde: 'String',
+      });
+
+      await userEvent.click(
+        screen.getByRole('checkbox', {
+          name: 'Validate JSON before submission',
+        })
+      );
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Produce Message' })
+      );
+
+      expect(sendTopicMessageMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('resets validateJson checkbox after submission when keepContents is disabled', async () => {
+      await renderComponent({
+        key: '{"id":1}',
+        content: '{"ok":true}',
+        keySerde: 'String',
+        valueSerde: 'String',
+      });
+
+      const validateCheckbox = screen.getByRole('checkbox', {
+        name: 'Validate JSON before submission',
+      });
+      await userEvent.click(validateCheckbox);
+      expect(validateCheckbox).toBeChecked();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Produce Message' })
+      );
+
+      await waitFor(() => {
+        expect(sendTopicMessageMock).toHaveBeenCalledTimes(1);
+        expect(validateCheckbox).not.toBeChecked();
+      });
+    });
+
+    it('surfaces parse error details for malformed headers', async () => {
+      await renderComponent({
+        key: 'k',
+        content: 'v',
+        headers: '{bad-headers',
+        keySerde: 'String',
+        valueSerde: 'String',
+      });
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Produce Message' })
+      );
+
+      expect(sendTopicMessageMock).not.toHaveBeenCalled();
+      const [alertType, alertOptions] = getLastAlertCall();
+      expect(alertType).toBe('error');
+      expect(alertOptions.title).toBe('Validation Error');
+      const { container } = render(<div>{alertOptions.message}</div>);
+      expect(container).toHaveTextContent(/^Wrong header format: .+/);
+    });
+
+    it('rejects non-object JSON headers and treats whitespace-only headers as undefined', async () => {
+      await renderComponent({
+        key: 'k',
+        content: 'v',
+        headers: '[1, 2]',
+        keySerde: 'String',
+        valueSerde: 'String',
+      });
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Produce Message' })
+      );
+
+      expect(sendTopicMessageMock).not.toHaveBeenCalled();
+      const [, alertOptions] = getLastAlertCall();
+      const { container } = render(<div>{alertOptions.message}</div>);
+      expect(container).toHaveTextContent(
+        'Wrong header format: headers must be a JSON object'
+      );
+    });
+
+    it('treats whitespace-only headers as undefined on submit', async () => {
+      await renderComponent({
+        key: 'k',
+        content: 'v',
+        headers: '   ',
+        keySerde: 'String',
+        valueSerde: 'String',
+      });
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Produce Message' })
+      );
+
+      expect(sendTopicMessageMock).toHaveBeenCalledWith(
+        expect.objectContaining({ headers: undefined })
+      );
+    });
+
+    it('keeps sidebar open when message submission fails', async () => {
+      sendTopicMessageMock.mockRejectedValueOnce(new Error('Network error'));
+      await renderComponent({
+        key: 'k',
+        content: 'v',
+        headers: '{"valid":"header"}',
+        keySerde: 'String',
+        valueSerde: 'String',
+      });
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Produce Message' })
+      );
+
+      await waitFor(() => {
+        expect(sendTopicMessageMock).toHaveBeenCalledTimes(1);
+      });
+      expect(mockOnSubmit).not.toHaveBeenCalled();
+    });
+
+    it('disables Format JSON buttons while submission is in progress', async () => {
+      let resolveSubmit: () => void = () => {};
+      sendTopicMessageMock.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSubmit = resolve;
+          })
+      );
+
+      await renderComponent({
+        key: 'k',
+        content: 'v',
+        keySerde: 'String',
+        valueSerde: 'String',
+      });
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Produce Message' })
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole('button', { name: 'Format JSON for key field' })
+        ).toBeDisabled();
+        expect(
+          screen.getByRole('button', { name: 'Format JSON for value field' })
+        ).toBeDisabled();
+        expect(
+          screen.getByRole('button', { name: 'Format JSON for headers field' })
+        ).toBeDisabled();
+      });
+
+      resolveSubmit();
+      await waitFor(() => {
+        expect(mockOnSubmit).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('applies vertical resize styling to key and headers editor wrappers', async () => {
+      await renderComponent();
+      const keyEditor = document.getElementById('key');
+      const headersEditor = document.getElementById('headers');
+
+      expect(keyEditor).toBeInTheDocument();
+      expect(headersEditor).toBeInTheDocument();
+      expect(keyEditor?.parentElement).toHaveStyleRule('resize', 'vertical', {
+        modifier: '.ace_editor',
+      });
+      expect(headersEditor?.parentElement).toHaveStyleRule(
+        'resize',
+        'vertical',
+        {
+          modifier: '.ace_editor',
+        }
       );
     });
   });

@@ -23,16 +23,26 @@ import { MessageFormData } from 'lib/interfaces/message';
 
 import * as S from './SendMessage.styled';
 import {
+  formatJsonString,
   getDefaultValues,
   getPartitionOptions,
   getSerdeOptions,
+  looksLikeJson,
+  MessageJsonField,
   validateBySchema,
+  validateJsonField,
 } from './utils';
 
 interface SendMessageProps {
   closeSidebar: () => void;
   messageData?: Partial<MessageFormData> | null;
 }
+
+const FIELD_LABELS: Record<MessageJsonField, string> = {
+  key: 'Key',
+  content: 'Value',
+  headers: 'Headers',
+};
 
 const getSerdeParameters = (
   serdeName: string | undefined,
@@ -81,10 +91,45 @@ const SendMessage: React.FC<SendMessageProps> = ({
     formState: { isSubmitting },
     control,
     setValue,
+    getValues,
   } = useForm<MessageFormData>({
     mode: 'onChange',
     defaultValues: formDefaults,
   });
+
+  const [validateJson, setValidateJson] = React.useState(false);
+
+  const handleFormatJson = React.useCallback(
+    (field: MessageJsonField) => {
+      const rawValue = getValues(field);
+      const currentValue =
+        field === 'headers' ? rawValue || '{}' : rawValue || '';
+
+      if (!currentValue.trim()) {
+        showAlert('warning', {
+          id: `format-empty-${field}`,
+          title: 'Nothing to format',
+          message: `${FIELD_LABELS[field]} field is empty`,
+        });
+        return;
+      }
+
+      const { formatted, error } = formatJsonString(currentValue);
+      if (error) {
+        showAlert('error', {
+          id: `format-error-${field}`,
+          title: 'Format Error',
+          message: `Cannot format ${FIELD_LABELS[field]}: ${error}`,
+        });
+        return;
+      }
+
+      if (formatted !== currentValue) {
+        setValue(field, formatted, { shouldDirty: true });
+      }
+    },
+    [getValues, setValue]
+  );
 
   const keySerde = useWatch({ control, name: 'keySerde' });
   const valueSerde = useWatch({ control, name: 'valueSerde' });
@@ -163,9 +208,19 @@ const SendMessage: React.FC<SendMessageProps> = ({
   }: MessageFormData) => {
     let errors: string[] = [];
 
+    if (validateJson) {
+      const keyError = validateJsonField(key, FIELD_LABELS.key);
+      const contentError = validateJsonField(content, FIELD_LABELS.content);
+      if (keyError) errors.push(keyError);
+      if (contentError) errors.push(contentError);
+    }
+
     if (formKeySerde) {
       const selectedKeySerde = serdes.key?.find((k) => k.name === formKeySerde);
-      errors = validateBySchema(key, selectedKeySerde?.schema, 'key');
+      errors = [
+        ...errors,
+        ...validateBySchema(key, selectedKeySerde?.schema, 'key'),
+      ];
     }
 
     if (formValueSerde) {
@@ -179,11 +234,19 @@ const SendMessage: React.FC<SendMessageProps> = ({
     }
 
     let parsedHeaders;
-    if (headers) {
+    if (headers && headers.trim() !== '') {
       try {
         parsedHeaders = JSON.parse(headers);
-      } catch {
-        errors.push('Wrong header format');
+        if (
+          typeof parsedHeaders !== 'object' ||
+          parsedHeaders === null ||
+          Array.isArray(parsedHeaders)
+        ) {
+          errors.push('Wrong header format: headers must be a JSON object');
+        }
+      } catch (e) {
+        const detail = e instanceof Error ? e.message : 'Invalid JSON';
+        errors.push(`Wrong header format: ${detail}`);
       }
     }
 
@@ -219,11 +282,73 @@ const SendMessage: React.FC<SendMessageProps> = ({
       if (!keepContents) {
         setValue('key', defaultValues.key || '');
         setValue('content', defaultValues.content || '');
+        setValue('headers', defaultValues.headers || '');
+        setValidateJson(false);
         closeSidebar();
       }
     } catch {
-      // do nothing
+      // Server error alerts are surfaced by useSendMessage's onError handler; keep sidebar open.
     }
+  };
+
+  const renderEditorField = ({
+    name,
+    height,
+    fallbackValue,
+    resizable = false,
+  }: {
+    name: MessageJsonField;
+    height: string;
+    fallbackValue?: string;
+    resizable?: boolean;
+  }) => {
+    const label = FIELD_LABELS[name];
+
+    return (
+      <S.FieldGroup key={name}>
+        <S.FieldHeader>
+          <InputLabel>{label}</InputLabel>
+          <S.FormatButton
+            buttonSize="S"
+            buttonType="secondary"
+            onClick={() => handleFormatJson(name)}
+            aria-label={`Format JSON for ${label.toLowerCase()} field`}
+            type="button"
+            disabled={isSubmitting}
+          >
+            Format JSON
+          </S.FormatButton>
+        </S.FieldHeader>
+        <Controller
+          control={control}
+          name={name}
+          render={({ field: { name: fieldName, onChange, value } }) => {
+            const displayValue =
+              fallbackValue !== undefined ? value || fallbackValue : value;
+
+            const editor = (
+              <Editor
+                readOnly={isSubmitting}
+                name={fieldName}
+                onChange={onChange}
+                value={displayValue}
+                height={height}
+                mode={looksLikeJson(displayValue) ? 'json5' : 'text'}
+                setOptions={{
+                  useWorker: false,
+                }}
+              />
+            );
+
+            return resizable ? (
+              <S.ResizableEditorWrapper>{editor}</S.ResizableEditorWrapper>
+            ) : (
+              editor
+            );
+          }}
+        />
+      </S.FieldGroup>
+    );
   };
 
   return (
@@ -294,58 +419,33 @@ const SendMessage: React.FC<SendMessageProps> = ({
           </S.Flex>
         </S.Columns>
         <S.Columns>
-          <div>
-            <InputLabel>Key</InputLabel>
-            <Controller
-              control={control}
-              name="key"
-              render={({ field: { name, onChange, value } }) => (
-                <Editor
-                  readOnly={isSubmitting}
-                  name={name}
-                  onChange={onChange}
-                  value={value}
-                  height="40px"
-                />
-              )}
-            />
-          </div>
-          <div>
-            <InputLabel>Value</InputLabel>
-            <Controller
-              control={control}
-              name="content"
-              render={({ field: { name, onChange, value } }) => (
-                <Editor
-                  readOnly={isSubmitting}
-                  name={name}
-                  onChange={onChange}
-                  value={value}
-                  height="280px"
-                />
-              )}
-            />
-          </div>
+          {renderEditorField({ name: 'key', height: '40px', resizable: true })}
+          {renderEditorField({ name: 'content', height: '280px' })}
         </S.Columns>
         <S.Columns>
-          <div>
-            <InputLabel>Headers</InputLabel>
-            <Controller
-              control={control}
-              name="headers"
-              render={({ field: { name, onChange, value } }) => (
-                <Editor
-                  readOnly={isSubmitting}
-                  name={name}
-                  onChange={onChange}
-                  value={value || '{}'}
-                  height="40px"
-                />
-              )}
-            />
-          </div>
+          {renderEditorField({
+            name: 'headers',
+            height: '40px',
+            fallbackValue: '{}',
+            resizable: true,
+          })}
         </S.Columns>
         <S.Columns>
+          <S.CheckboxRow>
+            <InputLabel>
+              <input
+                type="checkbox"
+                name="validateJson"
+                checked={validateJson}
+                onChange={(e) => setValidateJson(e.target.checked)}
+              />
+              Validate JSON before submission
+            </InputLabel>
+            <Tooltip
+              value={<InfoIcon />}
+              content="When enabled, non-empty Key and Value fields must contain valid JSON before sending."
+            />
+          </S.CheckboxRow>
           <S.Flex>
             <Controller
               control={control}

@@ -1,4 +1,5 @@
 import styled from 'styled-components';
+import { Button } from 'components/common/Button/Button';
 
 export const Wrapper = styled.div`
   display: block;
@@ -36,4 +37,41 @@ export const FlexItem = styled.div`
   @media screen and (max-width: 1200px) {
     width: 100%;
   }
+`;
+
+export const FieldGroup = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+`;
+
+export const FieldHeader = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+`;
+
+export const FormatButton = styled(Button)`
+  font-size: 12px;
+
+  &:focus-visible {
+    outline: 2px solid
+      ${({ theme }) => theme.button.primary.backgroundColor.normal};
+    outline-offset: 2px;
+  }
+`;
+
+export const ResizableEditorWrapper = styled.div`
+  .ace_editor {
+    resize: vertical;
+    min-height: 40px;
+    max-height: 400px;
+    overflow: hidden;
+  }
+`;
+
+export const CheckboxRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
 `;
