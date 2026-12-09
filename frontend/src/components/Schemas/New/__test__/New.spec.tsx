@@ -37,13 +37,25 @@ describe('New Component', () => {
   it('submit button will be enabled when form fields are filled', async () => {
     const subject = screen.getByPlaceholderText('Schema Name');
     const schema = screen.getAllByRole('textbox')[1];
-    const schemaTypeSelect = screen.getByRole('listbox');
+    const [schemaTypeSelect, compatibilitySelect] =
+      screen.getAllByRole('listbox');
 
     await userEvent.type(subject, subjectValue);
     await userEvent.type(schema, schemaValue);
     await userEvent.selectOptions(schemaTypeSelect, ['AVRO']);
+    await userEvent.click(compatibilitySelect);
+    await userEvent.click(screen.getByText('FULL'));
 
     const submitBtn = screen.getByRole('button', { name: /Submit/i });
     expect(submitBtn).toBeEnabled();
+  });
+
+  it('renders compatibility level selector with options', async () => {
+    const [, compatibilitySelect] = screen.getAllByRole('listbox');
+    await userEvent.click(compatibilitySelect);
+
+    expect(screen.getByText('BACKWARD')).toBeInTheDocument();
+    expect(screen.getByText('FULL')).toBeInTheDocument();
+    expect(screen.getByText('NONE')).toBeInTheDocument();
   });
 });

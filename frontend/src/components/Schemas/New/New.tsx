@@ -7,7 +7,10 @@ import {
   clusterSchemaPath,
   clusterSchemasPath,
 } from 'lib/paths';
-import { SchemaType } from 'generated-sources';
+import {
+  CompatibilityLevelCompatibilityEnum,
+  SchemaType,
+} from 'generated-sources';
 import { SCHEMA_NAME_VALIDATION_PATTERN } from 'lib/constants';
 import { useNavigate } from 'react-router-dom';
 import { InputLabel } from 'components/common/Input/InputLabel.styled';
@@ -20,6 +23,7 @@ import useAppParams from 'lib/hooks/useAppParams';
 import yup from 'lib/yupExtended';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useCreateSchema } from 'lib/hooks/api/schemas';
+import { schemasApiClient } from 'lib/api';
 import ResourcePageHeading from 'components/common/ResourcePageHeading/ResourcePageHeading';
 
 import * as S from './New.styled';
@@ -29,6 +33,13 @@ const SchemaTypeOptions = [
   { value: SchemaType.JSON, label: 'JSON' },
   { value: SchemaType.PROTOBUF, label: 'PROTOBUF' },
 ];
+
+const CompatibilityLevelOptions = Object.keys(
+  CompatibilityLevelCompatibilityEnum
+).map((level) => ({
+  value: level as CompatibilityLevelCompatibilityEnum,
+  label: level,
+}));
 
 const validationSchema = yup.object().shape({
   subject: yup
@@ -64,8 +75,16 @@ const New: React.FC = () => {
     subject,
     schema,
     schemaType,
+    compatibilityLevel,
   }: NewSchemaSubjectRaw) => {
     await mutateAsync({ subject, schema, schemaType });
+    if (compatibilityLevel) {
+      await schemasApiClient.updateSchemaCompatibilityLevel({
+        clusterName,
+        subject,
+        compatibilityLevel: { compatibility: compatibilityLevel },
+      });
+    }
     navigate(clusterSchemaPath(clusterName, subject));
   };
 
@@ -126,6 +145,26 @@ const New: React.FC = () => {
           <FormError>
             <ErrorMessage errors={errors} name="schemaType" />
           </FormError>
+        </div>
+
+        <div>
+          <InputLabel>Compatibility level</InputLabel>
+          <Controller
+            control={control}
+            name="compatibilityLevel"
+            render={({ field: { name, onChange, value } }) => (
+              <Select
+                selectSize="M"
+                name={name}
+                value={value}
+                onChange={onChange}
+                placeholder="Select Compatibility Level"
+                minWidth="100%"
+                disabled={isSubmitting}
+                options={CompatibilityLevelOptions}
+              />
+            )}
+          />
         </div>
 
         <Button
