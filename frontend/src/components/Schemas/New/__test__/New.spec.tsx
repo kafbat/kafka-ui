@@ -2,8 +2,9 @@ import React from 'react';
 import New from 'components/Schemas/New/New';
 import { render, WithRoute } from 'lib/testHelpers';
 import { clusterSchemaNewPath } from 'lib/paths';
-import { act, screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { schemasApiClient } from 'lib/api';
 
 const clusterName = 'local';
 const subjectValue = 'subject';
@@ -57,5 +58,38 @@ describe('New Component', () => {
     expect(screen.getByText('BACKWARD')).toBeInTheDocument();
     expect(screen.getByText('FULL')).toBeInTheDocument();
     expect(screen.getByText('NONE')).toBeInTheDocument();
+  });
+
+  it('retries only compatibility when updating it fails after creation', async () => {
+    const create = jest
+      .spyOn(schemasApiClient, 'createNewSchema')
+      .mockResolvedValue({} as never);
+    const update = jest
+      .spyOn(schemasApiClient, 'updateSchemaCompatibilityLevel')
+      .mockRejectedValueOnce(new Error('temporary failure'))
+      .mockResolvedValueOnce(undefined as never);
+
+    await userEvent.type(
+      screen.getByPlaceholderText('Schema Name'),
+      subjectValue
+    );
+    await userEvent.type(screen.getAllByRole('textbox')[1], schemaValue);
+    const compatibility = screen.getByRole('listbox', {
+      name: 'Compatibility level',
+    });
+    await userEvent.click(compatibility);
+    await userEvent.click(screen.getByText('FULL'));
+    await userEvent.click(screen.getByRole('button', { name: /submit/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Schema created, but its compatibility level could not be saved'
+    );
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole('button', { name: /submit/i }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(create).toHaveBeenCalledTimes(1);
+    jest.restoreAllMocks();
   });
 });

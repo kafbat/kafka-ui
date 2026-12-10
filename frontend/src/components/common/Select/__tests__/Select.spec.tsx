@@ -59,5 +59,13 @@ describe('Custom Select', () => {
 
       expect(getOption()).toHaveTextContent(normalOptionLabel);
     });
+
+    it('opens and selects an option with the keyboard', async () => {
+      getListbox().focus();
+      await userEvent.keyboard('{ArrowDown}');
+      expect(screen.getAllByRole('option')).toHaveLength(3);
+      await userEvent.keyboard('{Enter}');
+      expect(getOption()).toHaveTextContent('test-label1');
+    });
   });
 });
