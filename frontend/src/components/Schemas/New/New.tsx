@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { NewSchemaSubjectRaw } from 'lib/interfaces/schema';
 import { Controller, FormProvider, useForm } from 'react-hook-form';
 import { ErrorMessage } from '@hookform/error-message';
@@ -7,9 +7,12 @@ import {
   clusterSchemaPath,
   clusterSchemasPath,
 } from 'lib/paths';
-import { SchemaType } from 'generated-sources';
+import {
+  CompatibilityLevelCompatibilityEnum,
+  SchemaType,
+} from 'generated-sources';
 import { SCHEMA_NAME_VALIDATION_PATTERN } from 'lib/constants';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { InputLabel } from 'components/common/Input/InputLabel.styled';
 import Input from 'components/common/Input/Input';
 import { FormError } from 'components/common/Input/Input.styled';
@@ -20,6 +23,7 @@ import useAppParams from 'lib/hooks/useAppParams';
 import yup from 'lib/yupExtended';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useCreateSchema } from 'lib/hooks/api/schemas';
+import { schemasApiClient } from 'lib/api';
 import ResourcePageHeading from 'components/common/ResourcePageHeading/ResourcePageHeading';
 
 import * as S from './New.styled';
@@ -29,6 +33,13 @@ const SchemaTypeOptions = [
   { value: SchemaType.JSON, label: 'JSON' },
   { value: SchemaType.PROTOBUF, label: 'PROTOBUF' },
 ];
+
+const CompatibilityLevelOptions = Object.keys(
+  CompatibilityLevelCompatibilityEnum
+).map((level) => ({
+  value: level as CompatibilityLevelCompatibilityEnum,
+  label: level,
+}));
 
 const validationSchema = yup.object().shape({
   subject: yup
@@ -46,6 +57,8 @@ const New: React.FC = () => {
   const { clusterName } = useAppParams<ClusterNameRoute>();
   const navigate = useNavigate();
   const { mutateAsync } = useCreateSchema(clusterName);
+  const [createdSubject, setCreatedSubject] = useState<string | null>(null);
+  const [compatibilityError, setCompatibilityError] = useState(false);
   const methods = useForm<NewSchemaSubjectRaw>({
     mode: 'onChange',
     defaultValues: {
@@ -64,9 +77,26 @@ const New: React.FC = () => {
     subject,
     schema,
     schemaType,
+    compatibilityLevel,
   }: NewSchemaSubjectRaw) => {
-    await mutateAsync({ subject, schema, schemaType });
-    navigate(clusterSchemaPath(clusterName, subject));
+    if (!createdSubject) {
+      await mutateAsync({ subject, schema, schemaType });
+      setCreatedSubject(subject);
+    }
+    const subjectToUpdate = createdSubject || subject;
+    if (compatibilityLevel) {
+      try {
+        await schemasApiClient.updateSchemaCompatibilityLevel({
+          clusterName,
+          subject: subjectToUpdate,
+          compatibilityLevel: { compatibility: compatibilityLevel },
+        });
+      } catch {
+        setCompatibilityError(true);
+        return;
+      }
+    }
+    navigate(clusterSchemaPath(clusterName, subjectToUpdate));
   };
 
   return (
@@ -85,7 +115,7 @@ const New: React.FC = () => {
             autoFocus
             name="subject"
             autoComplete="off"
-            disabled={isSubmitting}
+            disabled={isSubmitting || !!createdSubject}
           />
           <FormError>
             <ErrorMessage errors={errors} name="subject" />
@@ -98,7 +128,7 @@ const New: React.FC = () => {
             {...register('schema', {
               required: 'Schema is required.',
             })}
-            disabled={isSubmitting}
+            disabled={isSubmitting || !!createdSubject}
           />
           <FormError>
             <ErrorMessage errors={errors} name="schema" />
@@ -118,7 +148,7 @@ const New: React.FC = () => {
                 value={value}
                 onChange={onChange}
                 minWidth="100%"
-                disabled={isSubmitting}
+                disabled={isSubmitting || !!createdSubject}
                 options={SchemaTypeOptions}
               />
             )}
@@ -126,6 +156,39 @@ const New: React.FC = () => {
           <FormError>
             <ErrorMessage errors={errors} name="schemaType" />
           </FormError>
+        </div>
+
+        <div>
+          <InputLabel id="compatibility-level-label">
+            Compatibility level
+          </InputLabel>
+          <Controller
+            control={control}
+            name="compatibilityLevel"
+            render={({ field: { name, onChange, value } }) => (
+              <Select
+                selectSize="M"
+                name={name}
+                aria-labelledby="compatibility-level-label"
+                value={value}
+                onChange={onChange}
+                placeholder="Select Compatibility Level"
+                minWidth="100%"
+                disabled={isSubmitting}
+                options={CompatibilityLevelOptions}
+              />
+            )}
+          />
+          {compatibilityError && (
+            <FormError role="alert">
+              Schema created, but its compatibility level could not be saved.
+              Retry Submit to update it, or{' '}
+              <Link to={clusterSchemaPath(clusterName, createdSubject || '')}>
+                open the created schema
+              </Link>
+              .
+            </FormError>
+          )}
         </div>
 
         <Button
