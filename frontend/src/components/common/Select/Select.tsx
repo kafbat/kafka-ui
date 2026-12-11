@@ -66,9 +66,14 @@ const Select = <T extends object>(
       if (!showOptions) {
         setShowOptions(true);
         requestAnimationFrame(() => {
-          selectContainerRef.current
-            ?.querySelector<HTMLElement>('[role="option"][tabindex="0"]')
-            ?.focus();
+          const enabledOptions =
+            selectContainerRef.current?.querySelectorAll<HTMLElement>(
+              '[role="option"][tabindex="0"]'
+            );
+          (event.key === 'ArrowUp'
+            ? enabledOptions?.[enabledOptions.length - 1]
+            : enabledOptions?.[0]
+          )?.focus();
         });
         return;
       }
@@ -80,7 +85,10 @@ const Select = <T extends object>(
       const current = optionsInMenu.indexOf(
         document.activeElement as HTMLElement
       );
-      const next = event.key === 'ArrowDown' ? current + 1 : current - 1;
+      let next = event.key === 'ArrowDown' ? current + 1 : current - 1;
+      if (current === -1) {
+        next = event.key === 'ArrowDown' ? 0 : optionsInMenu.length - 1;
+      }
       optionsInMenu[
         (next + optionsInMenu.length) % optionsInMenu.length
       ]?.focus();
@@ -153,6 +161,9 @@ const Select = <T extends object>(
                   if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();
                     event.stopPropagation();
+                    selectContainerRef.current
+                      ?.querySelector<HTMLElement>('[role="listbox"]')
+                      ?.focus();
                     updateSelectedOption(option);
                   }
                 }}
