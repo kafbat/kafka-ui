@@ -59,5 +59,31 @@ describe('Custom Select', () => {
 
       expect(getOption()).toHaveTextContent(normalOptionLabel);
     });
+
+    it('opens and selects an option with the keyboard', async () => {
+      getListbox().focus();
+      await userEvent.keyboard('{ArrowDown}');
+      expect(screen.getAllByRole('option')).toHaveLength(3);
+      await userEvent.keyboard('{Enter}');
+      expect(getOption()).toHaveTextContent('test-label1');
+      expect(getListbox()).toHaveFocus();
+      await userEvent.keyboard('{ArrowDown}');
+      expect(screen.getAllByRole('option')).toHaveLength(3);
+    });
+
+    it('moves to the last enabled option with ArrowUp from the listbox', async () => {
+      renderComponent({
+        options: [
+          { label: 'first', value: 'first' },
+          { label: 'middle', value: 'middle' },
+          { label: 'last', value: 'last' },
+        ],
+      });
+      const listbox = screen.getAllByRole('listbox')[1];
+      listbox.focus();
+      await userEvent.keyboard('{Enter}');
+      await userEvent.keyboard('{ArrowUp}');
+      expect(screen.getByText('last')).toHaveFocus();
+    });
   });
 });

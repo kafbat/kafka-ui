@@ -7,6 +7,7 @@ import * as S from './Select.styled';
 export interface SelectProps<T> {
   options?: SelectOption<T>[];
   id?: string;
+  'aria-labelledby'?: string;
   name?: string;
   selectSize?: 'M' | 'L';
   minWidth?: string;
@@ -43,6 +44,7 @@ const Select = <T extends object>(
 ) => {
   const [selectedOption, setSelectedOption] = useState(value);
   const [showOptions, setShowOptions] = useState(false);
+  const selectContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setSelectedOption(value);
@@ -52,7 +54,52 @@ const Select = <T extends object>(
     if (!disabled) setShowOptions(!showOptions);
   };
 
-  const selectContainerRef = useRef(null);
+  const onSelectKeyDown = (event: React.KeyboardEvent<HTMLUListElement>) => {
+    if (disabled) return;
+    if (event.key === 'Escape') {
+      setShowOptions(false);
+      event.currentTarget.focus();
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!showOptions) {
+        setShowOptions(true);
+        requestAnimationFrame(() => {
+          const enabledOptions =
+            selectContainerRef.current?.querySelectorAll<HTMLElement>(
+              '[role="option"][tabindex="0"]'
+            );
+          (event.key === 'ArrowUp'
+            ? enabledOptions?.[enabledOptions.length - 1]
+            : enabledOptions?.[0]
+          )?.focus();
+        });
+        return;
+      }
+      const optionsInMenu = Array.from(
+        event.currentTarget.querySelectorAll<HTMLElement>(
+          '[role="option"][tabindex="0"]'
+        )
+      ).filter((option) => option.tabIndex === 0);
+      const current = optionsInMenu.indexOf(
+        document.activeElement as HTMLElement
+      );
+      let next = event.key === 'ArrowDown' ? current + 1 : current - 1;
+      if (current === -1) {
+        next = event.key === 'ArrowDown' ? 0 : optionsInMenu.length - 1;
+      }
+      optionsInMenu[
+        (next + optionsInMenu.length) % optionsInMenu.length
+      ]?.focus();
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      if (event.target === event.currentTarget) {
+        event.preventDefault();
+        setShowOptions(!showOptions);
+      }
+    }
+  };
+
   const clickOutsideHandler = () => setShowOptions(false);
   useClickOutside(selectContainerRef, clickOutsideHandler);
 
@@ -86,7 +133,7 @@ const Select = <T extends object>(
         selectSize={selectSize}
         disabled={disabled}
         onClick={showOptionsHandler}
-        onKeyDown={showOptionsHandler}
+        onKeyDown={onSelectKeyDown}
         isThemeMode={isThemeMode}
         ref={ref}
         tabIndex={0}
@@ -95,7 +142,7 @@ const Select = <T extends object>(
         <S.SelectedOptionWrapper>
           <S.SelectedOption
             role="option"
-            tabIndex={0}
+            tabIndex={-1}
             isThemeMode={isThemeMode}
           >
             {displayedOptionLabel}
@@ -108,8 +155,19 @@ const Select = <T extends object>(
                 value={option.value.toString()}
                 key={option.value.toString()}
                 disabled={option.disabled}
+                aria-disabled={option.disabled}
                 onClick={() => updateSelectedOption(option)}
-                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    selectContainerRef.current
+                      ?.querySelector<HTMLElement>('[role="listbox"]')
+                      ?.focus();
+                    updateSelectedOption(option);
+                  }
+                }}
+                tabIndex={option.disabled ? -1 : 0}
                 role="option"
               >
                 {option.label}
