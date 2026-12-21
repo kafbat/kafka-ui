@@ -3,6 +3,7 @@ package io.kafbat.ui.serdes.builtin.sr;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.protobuf.Message;
 import com.google.protobuf.util.JsonFormat;
+import io.confluent.kafka.schemaregistry.ParsedSchema;
 import io.confluent.kafka.schemaregistry.avro.AvroSchemaUtils;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
 import io.confluent.kafka.serializers.AbstractKafkaSchemaSerDeConfig;
@@ -11,6 +12,7 @@ import io.confluent.kafka.serializers.KafkaAvroDeserializerConfig;
 import io.confluent.kafka.serializers.json.KafkaJsonSchemaDeserializer;
 import io.confluent.kafka.serializers.json.KafkaJsonSchemaDeserializerConfig;
 import io.confluent.kafka.serializers.protobuf.KafkaProtobufDeserializer;
+import io.confluent.kafka.serializers.subject.TopicNameStrategy;
 import io.kafbat.ui.util.jsonschema.JsonAvroConversion;
 import java.util.Map;
 import lombok.SneakyThrows;
@@ -43,7 +45,11 @@ interface MessageFormatter {
               AbstractKafkaSchemaSerDeConfig.SCHEMA_REGISTRY_URL_CONFIG, PLACEHOLDER_SCHEMA_REGISTRY_URL,
               KafkaAvroDeserializerConfig.SPECIFIC_AVRO_READER_CONFIG, false,
               KafkaAvroDeserializerConfig.SCHEMA_REFLECTION_CONFIG, false,
-              KafkaAvroDeserializerConfig.AVRO_USE_LOGICAL_TYPE_CONVERTERS_CONFIG, true
+              KafkaAvroDeserializerConfig.AVRO_USE_LOGICAL_TYPE_CONVERTERS_CONFIG, true,
+              isKey
+                  ? AbstractKafkaSchemaSerDeConfig.KEY_SUBJECT_NAME_STRATEGY
+                  : AbstractKafkaSchemaSerDeConfig.VALUE_SUBJECT_NAME_STRATEGY,
+              SchemaIdSubjectNameStrategy.class
           ),
           isKey
       );
@@ -63,7 +69,13 @@ interface MessageFormatter {
     ProtobufMessageFormatter(SchemaRegistryClient client, boolean isKey) {
       this.protobufDeserializer = new KafkaProtobufDeserializer<>(client);
       this.protobufDeserializer.configure(
-          Map.of(AbstractKafkaSchemaSerDeConfig.SCHEMA_REGISTRY_URL_CONFIG, PLACEHOLDER_SCHEMA_REGISTRY_URL),
+          Map.of(
+              AbstractKafkaSchemaSerDeConfig.SCHEMA_REGISTRY_URL_CONFIG, PLACEHOLDER_SCHEMA_REGISTRY_URL,
+              isKey
+                  ? AbstractKafkaSchemaSerDeConfig.KEY_SUBJECT_NAME_STRATEGY
+                  : AbstractKafkaSchemaSerDeConfig.VALUE_SUBJECT_NAME_STRATEGY,
+              SchemaIdSubjectNameStrategy.class
+          ),
           isKey
       );
     }
@@ -89,7 +101,11 @@ interface MessageFormatter {
           Map.of(
               AbstractKafkaSchemaSerDeConfig.SCHEMA_REGISTRY_URL_CONFIG, PLACEHOLDER_SCHEMA_REGISTRY_URL,
               KafkaJsonSchemaDeserializerConfig.JSON_KEY_TYPE, JsonNode.class,
-              KafkaJsonSchemaDeserializerConfig.JSON_VALUE_TYPE, JsonNode.class
+              KafkaJsonSchemaDeserializerConfig.JSON_VALUE_TYPE, JsonNode.class,
+              isKey
+                  ? AbstractKafkaSchemaSerDeConfig.KEY_SUBJECT_NAME_STRATEGY
+                  : AbstractKafkaSchemaSerDeConfig.VALUE_SUBJECT_NAME_STRATEGY,
+              SchemaIdSubjectNameStrategy.class
           ),
           isKey
       );
@@ -99,6 +115,13 @@ interface MessageFormatter {
     public String format(String topic, byte[] value) {
       JsonNode json = jsonSchemaDeserializer.deserialize(topic, value);
       return json.toString();
+    }
+  }
+
+  class SchemaIdSubjectNameStrategy extends TopicNameStrategy {
+    @Override
+    public String subjectName(String topic, boolean isKey, ParsedSchema schema) {
+      return null;
     }
   }
 }

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.confluent.kafka.schemaregistry.ParsedSchema;
 import io.confluent.kafka.schemaregistry.avro.AvroSchema;
 import io.confluent.kafka.schemaregistry.client.MockSchemaRegistryClient;
+import io.confluent.kafka.schemaregistry.client.rest.entities.SchemaReference;
 import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException;
 import io.confluent.kafka.schemaregistry.json.JsonSchema;
 import io.confluent.kafka.schemaregistry.protobuf.ProtobufSchema;
@@ -845,7 +846,7 @@ class SchemaRegistrySerdeTest {
   }
 
   @Nested
-  class DeserializerLooksUpSchemaUsingKeyOrValueSubject {
+  class DeserializerResolvesBySchemaId {
 
     private final List<String> requestedSubjects = new CopyOnWriteArrayList<>();
 
@@ -872,7 +873,7 @@ class SchemaRegistrySerdeTest {
         "PROTOBUF, KEY", "PROTOBUF, VALUE"
     })
     @SneakyThrows
-    void usesSubjectMatchingTarget(SchemaType schemaType, Serde.Target target) {
+    void deserializesForKeyAndValueTargets(SchemaType schemaType, Serde.Target target) {
       String topic = "subject-lookup-" + RandomString.make(8);
       String subject = topic + (target == Serde.Target.KEY ? "-key" : "-value");
       trackingClient.register(subject, schemaOf(schemaType));
@@ -887,10 +888,147 @@ class SchemaRegistrySerdeTest {
       assertThat(result.getAdditionalProperties())
           .containsEntry("type", schemaType.name())
           .containsEntry("subjects", List.of(subject));
-      String oppositeSubject = topic + (target == Serde.Target.KEY ? "-value" : "-key");
       assertThat(requestedSubjects)
-          .contains(subject)
-          .doesNotContain(oppositeSubject);
+          .isNotEmpty()
+          .allMatch(requestedSubject -> requestedSubject == null || requestedSubject.isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "AVRO, KEY, topic", "AVRO, KEY, record", "AVRO, KEY, topic-record",
+        "AVRO, VALUE, topic", "AVRO, VALUE, record", "AVRO, VALUE, topic-record",
+        "JSON, KEY, topic", "JSON, KEY, record", "JSON, KEY, topic-record",
+        "JSON, VALUE, topic", "JSON, VALUE, record", "JSON, VALUE, topic-record",
+        "PROTOBUF, KEY, topic", "PROTOBUF, KEY, record", "PROTOBUF, KEY, topic-record",
+        "PROTOBUF, VALUE, topic", "PROTOBUF, VALUE, record", "PROTOBUF, VALUE, topic-record"
+    })
+    @SneakyThrows
+    void deserializesBySchemaIdAcrossSubjectStrategies(
+        SchemaType schemaType, Serde.Target target, String subjectStrategy
+    ) {
+      String topic = "subject-strategy-" + RandomString.make(8);
+      String subject = switch (subjectStrategy) {
+        case "topic" -> topic + (target == Serde.Target.KEY ? "-value" : "-key");
+        case "record" -> "com.example." + schemaType + ".Record";
+        case "topic-record" -> topic + "-com.example." + schemaType + ".Record";
+        default -> throw new IllegalArgumentException(subjectStrategy);
+      };
+      trackingClient.register(subject, schemaOf(schemaType));
+
+      String jsonInput = "{\"field1\": \"subject strategy\"}";
+      byte[] data = trackingSerde.serializer(
+          topic, target, Map.of(SUBJECT_PARAMETER_NAME, subject)).serialize(jsonInput);
+      requestedSubjects.clear();
+
+      var result = trackingSerde.deserializer(topic, target).deserialize(null, data);
+
+      assertJsonsEqual(jsonInput, result.getResult());
+      assertThat(result.getAdditionalProperties())
+          .containsEntry("type", schemaType.name())
+          .containsEntry("subjects", List.of(subject));
+      assertThat(requestedSubjects)
+          .isNotEmpty()
+          .allMatch(requestedSubject -> requestedSubject == null || requestedSubject.isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"AVRO", "JSON", "PROTOBUF"})
+    @SneakyThrows
+    void keyDeserializationIgnoresMismatchedKeySubjectTemplate(SchemaType schemaType) {
+      String topic = "key-template-" + RandomString.make(8);
+      String subject = topic + "-key";
+      trackingSerde.configure(List.of("wontbeused"), trackingClient, "%s-value", "%s-value", false);
+      trackingClient.register(subject, schemaOf(schemaType));
+
+      String jsonInput = "{\"field1\": \"key template\"}";
+      byte[] data = trackingSerde.serializer(
+          topic, Serde.Target.KEY, Map.of(SUBJECT_PARAMETER_NAME, subject)).serialize(jsonInput);
+      requestedSubjects.clear();
+
+      var result = trackingSerde.deserializer(topic, Serde.Target.KEY).deserialize(null, data);
+
+      assertJsonsEqual(jsonInput, result.getResult());
+      assertThat(result.getAdditionalProperties())
+          .containsEntry("subjects", List.of(subject));
+      assertThat(requestedSubjects)
+          .isNotEmpty()
+          .allMatch(requestedSubject -> requestedSubject == null || requestedSubject.isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"AVRO", "JSON", "PROTOBUF"})
+    @SuppressWarnings("unchecked")
+    @SneakyThrows
+    void preservesSubjectsSharingOneSchemaId(SchemaType schemaType) {
+      String topic = "shared-schema-id-" + RandomString.make(8);
+      String keySubject = topic + "-key";
+      String valueSubject = topic + "-value";
+      ParsedSchema schema = schemaOf(schemaType);
+      int keySchemaId = trackingClient.register(keySubject, schema);
+      int valueSchemaId = trackingClient.register(valueSubject, schema);
+      assertThat(valueSchemaId).isEqualTo(keySchemaId);
+
+      String jsonInput = "{\"field1\": \"shared schema id\"}";
+      byte[] data = trackingSerde.serializer(
+          topic, Serde.Target.KEY, Map.of(SUBJECT_PARAMETER_NAME, keySubject)).serialize(jsonInput);
+      requestedSubjects.clear();
+
+      var result = trackingSerde.deserializer(topic, Serde.Target.KEY).deserialize(null, data);
+
+      assertJsonsEqual(jsonInput, result.getResult());
+      assertThat(result.getAdditionalProperties())
+          .containsEntry("type", schemaType.name())
+          .containsEntry("id", keySchemaId);
+      assertThat((List<Object>) result.getAdditionalProperties().get("subjects"))
+          .containsExactlyInAnyOrder(keySubject, valueSubject);
+      assertThat(requestedSubjects)
+          .isNotEmpty()
+          .allMatch(requestedSubject -> requestedSubject == null || requestedSubject.isEmpty());
+    }
+
+    @Test
+    @SneakyThrows
+    void deserializesPrimitiveAvroKeyBySchemaId() {
+      String topic = "primitive-avro-key-" + RandomString.make(8);
+      String subject = topic + "-value";
+      trackingClient.register(subject, new AvroSchema("\"string\""));
+      String jsonInput = "\"primitive Kafka key\"";
+      byte[] data = trackingSerde.serializer(
+          topic, Serde.Target.KEY, Map.of(SUBJECT_PARAMETER_NAME, subject)).serialize(jsonInput);
+      requestedSubjects.clear();
+
+      var result = trackingSerde.deserializer(topic, Serde.Target.KEY).deserialize(null, data);
+
+      assertJsonsEqual(jsonInput, result.getResult());
+      assertThat(result.getAdditionalProperties())
+          .containsEntry("type", "AVRO")
+          .containsEntry("subjects", List.of(subject));
+      assertThat(requestedSubjects)
+          .isNotEmpty()
+          .allMatch(requestedSubject -> requestedSubject == null || requestedSubject.isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"AVRO", "JSON", "PROTOBUF"})
+    @SneakyThrows
+    void deserializesReferencedSchemasBySchemaId(SchemaType schemaType) {
+      String topic = "schema-reference-" + RandomString.make(8);
+      String subject = "com.example." + schemaType + ".Envelope";
+      trackingClient.register(subject, referencedSchema(schemaType));
+      String jsonInput = "{\"child\":{\"id\":\"referenced value\"}}";
+      byte[] data = trackingSerde.serializer(
+          topic, Serde.Target.KEY, Map.of(SUBJECT_PARAMETER_NAME, subject)).serialize(jsonInput);
+      requestedSubjects.clear();
+
+      var result = trackingSerde.deserializer(topic, Serde.Target.KEY).deserialize(null, data);
+
+      assertJsonsEqual(jsonInput, result.getResult());
+      assertThat(result.getAdditionalProperties())
+          .containsEntry("type", schemaType.name())
+          .containsEntry("subjects", List.of(subject));
+      assertThat(requestedSubjects)
+          .isNotEmpty()
+          .allMatch(requestedSubject -> requestedSubject == null || requestedSubject.isEmpty());
     }
 
     private ParsedSchema schemaOf(SchemaType schemaType) {
@@ -901,6 +1039,55 @@ class SchemaRegistrySerdeTest {
             "{\"type\":\"object\",\"properties\":{\"field1\":{\"type\":\"string\"}}}");
         case PROTOBUF -> new ProtobufSchema(
             "syntax = \"proto3\"; message TestRecord { string field1 = 1; }");
+      };
+    }
+
+    @SneakyThrows
+    private ParsedSchema referencedSchema(SchemaType schemaType) {
+      String referenceSubject = "com.example." + schemaType + ".Child";
+      return switch (schemaType) {
+        case AVRO -> {
+          AvroSchema child = new AvroSchema(
+              "{\"type\":\"record\",\"name\":\"Child\",\"namespace\":\"com.example\","
+                  + "\"fields\":[{\"name\":\"id\",\"type\":\"string\"}]}");
+          trackingClient.register(referenceSubject, child);
+          int version = trackingClient.getLatestSchemaMetadata(referenceSubject).getVersion();
+          yield new AvroSchema(
+              "{\"type\":\"record\",\"name\":\"Envelope\",\"namespace\":\"com.example\","
+                  + "\"fields\":[{\"name\":\"child\",\"type\":\"com.example.Child\"}]}",
+              List.of(new SchemaReference("child.avsc", referenceSubject, version)),
+              Map.of("child.avsc", child.canonicalString()),
+              null
+          );
+        }
+        case JSON -> {
+          JsonSchema child = new JsonSchema(
+              "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},"
+                  + "\"required\":[\"id\"]}");
+          trackingClient.register(referenceSubject, child);
+          int version = trackingClient.getLatestSchemaMetadata(referenceSubject).getVersion();
+          yield new JsonSchema(
+              "{\"type\":\"object\",\"properties\":{\"child\":{\"$ref\":\"child.json\"}},"
+                  + "\"required\":[\"child\"]}",
+              List.of(new SchemaReference("child.json", referenceSubject, version)),
+              Map.of("child.json", child.canonicalString()),
+              null
+          );
+        }
+        case PROTOBUF -> {
+          ProtobufSchema child = new ProtobufSchema(
+              "syntax = \"proto3\"; package com.example; message Child { string id = 1; }");
+          trackingClient.register(referenceSubject, child);
+          int version = trackingClient.getLatestSchemaMetadata(referenceSubject).getVersion();
+          yield new ProtobufSchema(
+              "syntax = \"proto3\"; package com.example; import \"child.proto\"; "
+                  + "message Envelope { Child child = 1; }",
+              List.of(new SchemaReference("child.proto", referenceSubject, version)),
+              Map.of("child.proto", child.canonicalString()),
+              null,
+              null
+          );
+        }
       };
     }
   }
