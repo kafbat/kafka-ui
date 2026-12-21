@@ -12,7 +12,7 @@ abstract class AbstractAuthSecurityConfig {
   }
 
   protected static final String LOGIN_URL = "/login";
-  protected static final String LOGOUT_URL = "/auth?logout";
+  public static final String LOGOUT_URL = "/login";
 
   protected static final String[] AUTH_WHITELIST = {
       /* STATIC */
