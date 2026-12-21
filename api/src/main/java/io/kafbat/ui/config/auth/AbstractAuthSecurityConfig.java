@@ -5,7 +5,7 @@ import java.net.URI;
 import org.springframework.security.web.server.authentication.RedirectServerAuthenticationSuccessHandler;
 import org.springframework.security.web.server.authentication.logout.RedirectServerLogoutSuccessHandler;
 
-abstract class AbstractAuthSecurityConfig {
+public abstract class AbstractAuthSecurityConfig {
 
   protected AbstractAuthSecurityConfig() {
 
