@@ -3,7 +3,6 @@ package io.kafbat.ui.serdes.builtin.sr;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.protobuf.Message;
 import com.google.protobuf.util.JsonFormat;
-import io.confluent.kafka.schemaregistry.ParsedSchema;
 import io.confluent.kafka.schemaregistry.avro.AvroSchemaUtils;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
 import io.confluent.kafka.serializers.AbstractKafkaSchemaSerDeConfig;
@@ -12,7 +11,6 @@ import io.confluent.kafka.serializers.KafkaAvroDeserializerConfig;
 import io.confluent.kafka.serializers.json.KafkaJsonSchemaDeserializer;
 import io.confluent.kafka.serializers.json.KafkaJsonSchemaDeserializerConfig;
 import io.confluent.kafka.serializers.protobuf.KafkaProtobufDeserializer;
-import io.confluent.kafka.serializers.subject.TopicNameStrategy;
 import io.kafbat.ui.util.jsonschema.JsonAvroConversion;
 import java.util.Map;
 import lombok.SneakyThrows;
@@ -115,13 +113,6 @@ interface MessageFormatter {
     public String format(String topic, byte[] value) {
       JsonNode json = jsonSchemaDeserializer.deserialize(topic, value);
       return json.toString();
-    }
-  }
-
-  class SchemaIdSubjectNameStrategy extends TopicNameStrategy {
-    @Override
-    public String subjectName(String topic, boolean isKey, ParsedSchema schema) {
-      return null;
     }
   }
 }
