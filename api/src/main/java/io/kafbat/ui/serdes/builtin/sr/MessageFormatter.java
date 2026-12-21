@@ -5,6 +5,7 @@ import com.google.protobuf.Message;
 import com.google.protobuf.util.JsonFormat;
 import io.confluent.kafka.schemaregistry.avro.AvroSchemaUtils;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
+import io.confluent.kafka.serializers.AbstractKafkaSchemaSerDe;
 import io.confluent.kafka.serializers.AbstractKafkaSchemaSerDeConfig;
 import io.confluent.kafka.serializers.KafkaAvroDeserializer;
 import io.confluent.kafka.serializers.KafkaAvroDeserializerConfig;
@@ -55,9 +56,13 @@ interface MessageFormatter {
 
     @Override
     public String format(String topic, byte[] value) {
-      Object deserialized = avroDeserializer.deserialize(topic, value);
-      var schema = AvroSchemaUtils.getSchema(deserialized);
-      return JsonAvroConversion.convertAvroToJson(deserialized, schema, properties).toString();
+      try {
+        Object deserialized = avroDeserializer.deserialize(topic, value);
+        var schema = AvroSchemaUtils.getSchema(deserialized);
+        return JsonAvroConversion.convertAvroToJson(deserialized, schema, properties).toString();
+      } finally {
+        AbstractKafkaSchemaSerDe.clearKey();
+      }
     }
   }
 
@@ -81,12 +86,16 @@ interface MessageFormatter {
     @Override
     @SneakyThrows
     public String format(String topic, byte[] value) {
-      final Message message = protobufDeserializer.deserialize(topic, value);
-      return JsonFormat.printer()
-          .includingDefaultValueFields()
-          .omittingInsignificantWhitespace()
-          .preservingProtoFieldNames()
-          .print(message);
+      try {
+        final Message message = protobufDeserializer.deserialize(topic, value);
+        return JsonFormat.printer()
+            .includingDefaultValueFields()
+            .omittingInsignificantWhitespace()
+            .preservingProtoFieldNames()
+            .print(message);
+      } finally {
+        AbstractKafkaSchemaSerDe.clearKey();
+      }
     }
   }
 
@@ -111,8 +120,12 @@ interface MessageFormatter {
 
     @Override
     public String format(String topic, byte[] value) {
-      JsonNode json = jsonSchemaDeserializer.deserialize(topic, value);
-      return json.toString();
+      try {
+        JsonNode json = jsonSchemaDeserializer.deserialize(topic, value);
+        return json.toString();
+      } finally {
+        AbstractKafkaSchemaSerDe.clearKey();
+      }
     }
   }
 }
