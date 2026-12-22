@@ -3,6 +3,7 @@ package io.kafbat.ui.mapper;
 import io.kafbat.ui.config.ClustersProperties;
 import io.kafbat.ui.connect.model.ClusterInfo;
 import io.kafbat.ui.connect.model.Connector;
+import io.kafbat.ui.connect.model.ConnectorOffsets;
 import io.kafbat.ui.connect.model.ConnectorStatus;
 import io.kafbat.ui.connect.model.ConnectorStatusConnector;
 import io.kafbat.ui.connect.model.ConnectorTask;
@@ -230,7 +231,25 @@ public interface KafkaConnectMapper {
         connector.getConnector().getName(),
         connector.getConnector().getType(),
         connector.getConnector().getStatus(),
-        connector.getTopics()
+        connector.getTopics(),
+        Optional.ofNullable(connector.getTasks()).orElse(List.of()).stream()
+            .map(TaskDTO::getStatus).filter(Objects::nonNull).toList(),
+        Optional.ofNullable(connector.getMirrorSourceOffsets()).orElse(List.of())
     );
+  }
+
+  default List<KafkaConnectState.MirrorSourceOffset> toMirrorSourceOffsets(ConnectorOffsets offsets) {
+    return Optional.ofNullable(offsets.getOffsets()).orElse(List.of()).stream()
+        .<KafkaConnectState.MirrorSourceOffset>mapMulti((o, sink) -> {
+          if (o.getPartition() != null && o.getOffset() != null
+              && o.getPartition().get("cluster") instanceof String cluster
+              && o.getPartition().get("topic") instanceof String topic
+              && o.getPartition().get("partition") instanceof Number partition
+              && o.getOffset().get("offset") instanceof Number offset) {
+            sink.accept(new KafkaConnectState.MirrorSourceOffset(
+                cluster, topic, partition.intValue(), offset.longValue()));
+          }
+        })
+        .toList();
   }
 }

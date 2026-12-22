@@ -204,6 +204,10 @@ paths:
       responses:
         200:
           description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectorOffsets'
 
   /connectors/{connectorName}/status:
     get:
@@ -527,6 +531,24 @@ components:
           type: string
         trace:
           type: string
+
+    ConnectorOffsets:
+      type: object
+      properties:
+        offsets:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectorOffset'
+
+    ConnectorOffset:
+      type: object
+      properties:
+        partition:
+          type: object
+          additionalProperties: true
+        offset:
+          type: object
+          additionalProperties: true
 
     ConnectorOffsetsError:
       type: object
