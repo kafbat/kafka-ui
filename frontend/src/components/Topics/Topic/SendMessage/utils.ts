@@ -10,6 +10,7 @@ import Ajv2020 from 'ajv/dist/2020';
 import * as draft6MetaSchema from 'ajv/dist/refs/json-schema-draft-06.json';
 import AjvDraft4 from 'ajv-draft-04';
 import addFormats from 'ajv-formats';
+import { parse, stringify } from 'lossless-json';
 
 jsf.option('fillProperties', false);
 jsf.option('alwaysFakeOptionals', true);
@@ -120,4 +121,55 @@ export const validateBySchema = (
   }
 
   return errors;
+};
+
+export type MessageJsonField = 'key' | 'content' | 'headers';
+
+interface FormatJsonResult {
+  formatted: string;
+  error: string | null;
+}
+
+export const formatJsonString = (input: string): FormatJsonResult => {
+  if (!input || input.trim() === '') {
+    return { formatted: input, error: null };
+  }
+
+  try {
+    const parsed = parse(input);
+    const formatted = stringify(parsed, undefined, 2) ?? input;
+    return {
+      formatted,
+      error: null,
+    };
+  } catch (e) {
+    return {
+      formatted: input,
+      error: e instanceof Error ? e.message : 'Invalid JSON format',
+    };
+  }
+};
+
+export const validateJsonField = (
+  value: string | undefined,
+  fieldLabel: string
+): string | null => {
+  if (!value || value.trim() === '') {
+    return null;
+  }
+
+  try {
+    parse(value);
+    return null;
+  } catch (e) {
+    const detail = e instanceof Error ? e.message : 'Invalid JSON format';
+    return `Invalid JSON in ${fieldLabel} field: ${detail}`;
+  }
+};
+
+export const looksLikeJson = (value?: string): boolean => {
+  const trimmed = value?.trim();
+  return Boolean(
+    trimmed && (trimmed.startsWith('{') || trimmed.startsWith('['))
+  );
 };
