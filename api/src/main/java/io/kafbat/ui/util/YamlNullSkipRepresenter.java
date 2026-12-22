@@ -1,12 +1,14 @@
 package io.kafbat.ui.util;
 
 import java.time.Duration;
+import java.util.Map;
 import lombok.SneakyThrows;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.introspector.Property;
+import org.yaml.snakeyaml.nodes.MappingNode;
 import org.yaml.snakeyaml.nodes.NodeTuple;
 import org.yaml.snakeyaml.nodes.Tag;
 import org.yaml.snakeyaml.representer.Representer;
@@ -33,8 +35,12 @@ public class YamlNullSkipRepresenter extends Representer {
                                                 Tag customTag) {
     if (propertyValue == null) {
       return null; // if value of property is null, ignore it.
-    } else {
-      return super.representJavaBeanProperty(javaBean, property, propertyValue, customTag);
     }
+    NodeTuple tuple = super.representJavaBeanProperty(javaBean, property, propertyValue, customTag);
+    // Spring reads an empty object back as "", which doesn't bind to a bean
+    boolean emptyBean = !(propertyValue instanceof Map)
+        && tuple.getValueNode() instanceof MappingNode node
+        && node.getValue().isEmpty();
+    return emptyBean ? null : tuple;
   }
 }

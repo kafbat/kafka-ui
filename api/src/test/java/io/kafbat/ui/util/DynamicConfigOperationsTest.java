@@ -26,6 +26,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerProperties;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.ConfigurableEnvironment;
@@ -152,6 +154,29 @@ class DynamicConfigOperationsTest {
         .get()
         .extracting(ps -> ps.getProperty("auth.oauth2.resourceServer.jwt.publicKeyLocation"))
         .isEqualTo(publicKey.getURI().toString());
+  }
+
+  @Test
+  void persistedJwtResourceServerBindsAfterRestart() {
+    mockEnvWithVars(Map.of(
+        DYNAMIC_CONFIG_ENABLED_ENV_PROPERTY, "true",
+        DYNAMIC_CONFIG_PATH_ENV_PROPERTY, tmpDir.resolve("props.yaml").toString()
+    ));
+
+    var oauth2 = new OAuthProperties();
+    oauth2.setResourceServer(new OAuth2ResourceServerProperties());
+    oauth2.getResourceServer().getJwt().setJwkSetUri("https://issuer.example.com/jwks");
+
+    ops.persist(
+        DynamicConfigOperations.PropertiesStructure.builder()
+            .auth(DynamicConfigOperations.PropertiesStructure.Auth.builder().oauth2(oauth2).build())
+            .build()
+    );
+
+    var saved = ConfigurationPropertySources.from(ops.loadDynamicPropertySource().orElseThrow());
+    assertThat(new Binder(saved).bind("auth.oauth2", OAuthProperties.class).get().getResourceServer())
+        .usingRecursiveComparison()
+        .isEqualTo(oauth2.getResourceServer());
   }
 
   @Test
