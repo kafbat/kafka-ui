@@ -9,7 +9,6 @@ import static io.kafbat.ui.model.rbac.permission.TopicAction.VIEW;
 import static java.util.stream.Collectors.toList;
 
 import io.kafbat.ui.api.TopicsApi;
-import io.kafbat.ui.config.ClustersProperties;
 import io.kafbat.ui.mapper.ClusterMapper;
 import io.kafbat.ui.model.FullConnectorInfoDTO;
 import io.kafbat.ui.model.InternalTopic;
@@ -62,7 +61,6 @@ public class TopicsController extends AbstractController implements TopicsApi, M
   private final TopicsService topicsService;
   private final TopicAnalysisService topicAnalysisService;
   private final ClusterMapper clusterMapper;
-  private final ClustersProperties clustersProperties;
   private final KafkaConnectService kafkaConnectService;
   private final AclsService aclsService;
 
@@ -203,9 +201,8 @@ public class TopicsController extends AbstractController implements TopicsApi, M
         .flatMap(topics -> {
           int pageSize = perPage != null && perPage > 0 ? perPage : DEFAULT_PAGE_SIZE;
           var topicsToSkip = ((page != null && page > 0 ? page : 1) - 1) * pageSize;
-          ClustersProperties.ClusterFtsProperties ftsProperties = clustersProperties.getFts();
-          boolean useFts = ftsProperties.use(fts);
-          Comparator<InternalTopic> comparatorForTopic = getComparatorForTopic(orderBy, useFts);
+          // Default to name order regardless of FTS; explicit column ordering still wins.
+          Comparator<InternalTopic> comparatorForTopic = getComparatorForTopic(orderBy);
           var comparator = sortOrder == null || !sortOrder.equals(SortOrderDTO.DESC)
               ? comparatorForTopic : comparatorForTopic.reversed();
 
@@ -242,8 +239,7 @@ public class TopicsController extends AbstractController implements TopicsApi, M
         .operationName("getTopicsCsv")
         .build();
 
-    ClustersProperties.ClusterFtsProperties ftsProperties = clustersProperties.getFts();
-    Comparator<InternalTopic> comparatorForTopic = getComparatorForTopic(orderBy, ftsProperties.use(fts));
+    Comparator<InternalTopic> comparatorForTopic = getComparatorForTopic(orderBy);
 
     return topicsService
         .getTopics(getCluster(clusterName), search, showInternal, fts)
@@ -409,13 +405,9 @@ public class TopicsController extends AbstractController implements TopicsApi, M
         .doOnEach(sig -> audit(context, sig));
   }
 
-  private Comparator<InternalTopic> getComparatorForTopic(
-      TopicColumnsToSortDTO orderBy,
-      boolean ftsEnabled) {
+  private Comparator<InternalTopic> getComparatorForTopic(TopicColumnsToSortDTO orderBy) {
     var defaultComparator = Comparator.comparing(InternalTopic::getName);
-    if (orderBy == null && ftsEnabled) {
-      return  (o1, o2) -> 0;
-    } else if (orderBy == null) {
+    if (orderBy == null) {
       return defaultComparator;
     }
     return switch (orderBy) {
