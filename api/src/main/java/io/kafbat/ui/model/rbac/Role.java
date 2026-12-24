@@ -26,7 +26,7 @@ public class Role {
   @Setter(AccessLevel.NONE)
   @ToString.Exclude
   @EqualsAndHashCode.Exclude
-  transient List<Pattern> compiledClusterPatterns;
+  List<Pattern> compiledClusterPatterns;
   List<Subject> subjects = new ArrayList<>();
   List<Permission> permissions = new ArrayList<>();
 
@@ -35,9 +35,13 @@ public class Role {
     boolean hasPatterns = clusterPatterns != null && !clusterPatterns.isEmpty();
     checkArgument(hasClusters || hasPatterns, "Role clusters or clusterPatterns cannot be empty");
     this.compiledClusterPatterns = compileClusterPatterns(clusterPatterns);
-    checkArgument(subjects != null && !subjects.isEmpty(), "Role subjects cannot be empty");
-    permissions.forEach(Permission::validate);
-    permissions.forEach(Permission::transform);
+    if (subjects == null || subjects.isEmpty()) {
+      throw new IllegalArgumentException("Role subjects cannot be empty");
+    }
+    if (permissions != null) {
+      permissions.forEach(Permission::validate);
+      permissions.forEach(Permission::transform);
+    }
     subjects.forEach(Subject::validate);
   }
 
