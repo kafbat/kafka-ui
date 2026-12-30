@@ -17,21 +17,49 @@ export const ThemeModeContext = React.createContext<ThemeModeContextProps>({
 export const ThemeModeProvider: FC<PropsWithChildren<unknown>> = ({
   children,
 }) => {
-  const matchDark = window.matchMedia('(prefers-color-scheme: dark)');
   const [themeMode, setThemeModeState] =
     React.useState<ThemeDropDownValue>('auto_theme');
+  const [isSystemDarkMode, setIsSystemDarkMode] = React.useState(
+    () => window.matchMedia('(prefers-color-scheme: dark)').matches
+  );
 
   React.useLayoutEffect(() => {
     const mode = localStorage.getItem('mode');
     setThemeModeState((mode as ThemeDropDownValue) ?? 'auto_theme');
   }, [setThemeModeState]);
 
+  React.useEffect(() => {
+    const matchDark = window.matchMedia('(prefers-color-scheme: dark)');
+    const updateSystemTheme = (event: MediaQueryListEvent) => {
+      setIsSystemDarkMode(event.matches);
+    };
+
+    if (themeMode === 'auto_theme') {
+      setIsSystemDarkMode(matchDark.matches);
+      if (matchDark.addEventListener) {
+        matchDark.addEventListener('change', updateSystemTheme);
+      } else {
+        matchDark.addListener(updateSystemTheme);
+      }
+    }
+
+    return () => {
+      if (themeMode === 'auto_theme') {
+        if (matchDark.removeEventListener) {
+          matchDark.removeEventListener('change', updateSystemTheme);
+        } else {
+          matchDark.removeListener?.(updateSystemTheme);
+        }
+      }
+    };
+  }, [themeMode]);
+
   const isDarkMode = React.useMemo(() => {
     if (themeMode === 'auto_theme') {
-      return matchDark.matches;
+      return isSystemDarkMode;
     }
     return themeMode === 'dark_theme';
-  }, [themeMode]);
+  }, [isSystemDarkMode, themeMode]);
 
   const setThemeMode = React.useCallback(
     (value: string | number) => {
