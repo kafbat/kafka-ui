@@ -1,6 +1,7 @@
 import React from 'react';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { render } from 'lib/testHelpers';
+import userEvent from '@testing-library/user-event';
 import {
   useConsumerGroups,
   useGetConsumerGroupsLag,
@@ -43,6 +44,22 @@ describe('ConsumerGroups List', () => {
             coordinator: { id: 2 },
             state: 'STABLE',
           },
+          {
+            groupId: 'empty-group',
+            consumerLag: 0,
+            members: 0,
+            topics: 1,
+            coordinator: { id: 3 },
+            state: 'EMPTY',
+          },
+          {
+            groupId: 'dead-group',
+            consumerLag: 0,
+            members: 0,
+            topics: 1,
+            coordinator: { id: 4 },
+            state: 'DEAD',
+          },
         ],
         pageCount: 1,
       },
@@ -64,5 +81,37 @@ describe('ConsumerGroups List', () => {
     const tableRows = screen.getAllByRole('row');
     expect(tableRows[1]).toHaveTextContent('0');
     expect(tableRows[2]).toHaveTextContent('N/A');
+  });
+
+  it('only enables batch actions for empty or dead groups and requires typed confirmation', async () => {
+    render(<List />);
+
+    const checkboxes = screen.getAllByRole('checkbox');
+    expect(checkboxes).toHaveLength(5);
+    expect(checkboxes[1]).toBeDisabled();
+    expect(checkboxes[2]).toBeDisabled();
+    expect(checkboxes[3]).toBeEnabled();
+    expect(checkboxes[4]).toBeEnabled();
+
+    await userEvent.click(checkboxes[3]);
+
+    const deleteButton = screen.getByRole('button', {
+      name: 'Delete selected consumer groups',
+    });
+    expect(deleteButton).toBeEnabled();
+    await userEvent.click(deleteButton);
+
+    expect(
+      within(screen.getByRole('dialog')).getByText('empty-group')
+    ).toBeInTheDocument();
+    const confirmButton = screen.getByRole('button', { name: 'Confirm' });
+    expect(confirmButton).toBeDisabled();
+    await userEvent.type(
+      screen.getByLabelText('Type DELETE to confirm'),
+      'DELETE'
+    );
+    expect(confirmButton).toBeEnabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   });
 });

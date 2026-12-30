@@ -27,8 +27,11 @@ import PageLoader from 'components/common/PageLoader/PageLoader';
 import ErrorPage from 'components/ErrorPage/ErrorPage';
 import { LagTrendComponent } from 'lib/consumerGroups';
 import { useConsumerGroupsLagTrends } from 'components/ConsumerGroups/lib/useConsumerGroupsLagTrends';
+import ClusterContext from 'components/contexts/ClusterContext';
+import BatchActionsBar from 'components/ConsumerGroups/BatchActionsBar';
 
 const List = () => {
+  const { isReadOnly } = React.useContext(ClusterContext);
   const { clusterName } = useAppParams<ClusterNameRoute>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -188,6 +191,15 @@ const List = () => {
               clusterConsumerGroupDetailsPath(clusterName, original.groupId)
             )
           }
+          setRowId={(group) => group.groupId}
+          enableRowSelection={
+            isReadOnly
+              ? undefined
+              : (row) =>
+                  row.original.state === ConsumerGroupState.EMPTY ||
+                  row.original.state === ConsumerGroupState.DEAD
+          }
+          batchActionsBar={BatchActionsBar}
           enableColumnResizing
           columnSizingPersister={columnSizingPersister}
           disabled={consumerGroups.isFetching}
