@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import {
   ConsumerGroup,
   ConsumerGroupOffsetsResetType,
+  ConsumerGroupState,
 } from 'generated-sources';
 import { consumerGroupsApiClient } from 'lib/api';
 import { render } from 'lib/testHelpers';
@@ -47,6 +48,7 @@ describe('ConsumerGroups BatchActionsBar', () => {
     getConsumerGroup.mockResolvedValue({
       inherit: 'details',
       groupId: 'group-1',
+      state: ConsumerGroupState.EMPTY,
       partitions: [
         { topic: 'orders', partition: 0 },
         { topic: 'orders', partition: 1 },
@@ -116,5 +118,85 @@ describe('ConsumerGroups BatchActionsBar', () => {
         resetType: ConsumerGroupOffsetsResetType.EARLIEST,
       },
     });
+  });
+
+  it('does not offer batch actions for a group that is currently active', () => {
+    const activeRows = [
+      {
+        original: {
+          groupId: 'active-group',
+          state: ConsumerGroupState.STABLE,
+        },
+      },
+    ] as unknown as Row<ConsumerGroup>[];
+
+    render(<BatchActionsBar rows={activeRows} resetRowSelection={jest.fn()} />);
+
+    expect(
+      screen.getByRole('button', { name: 'Delete selected consumer groups' })
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Reset selected offsets' })
+    ).toBeDisabled();
+  });
+
+  it('rechecks group state before deleting it', async () => {
+    getConsumerGroup.mockResolvedValue({
+      inherit: 'details',
+      groupId: 'group-1',
+      state: ConsumerGroupState.STABLE,
+      partitions: [],
+    });
+
+    render(
+      <BatchActionsBar rows={selectedRows} resetRowSelection={jest.fn()} />
+    );
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Delete selected consumer groups' })
+    );
+    await userEvent.type(
+      screen.getByLabelText('Type DELETE to confirm'),
+      'DELETE'
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => {
+      expect(getConsumerGroup).toHaveBeenCalledWith({
+        clusterName: 'cluster1',
+        id: 'group-1',
+      });
+    });
+    expect(deleteConsumerGroup).not.toHaveBeenCalled();
+  });
+
+  it('rechecks group state before resetting offsets', async () => {
+    getConsumerGroup.mockResolvedValue({
+      inherit: 'details',
+      groupId: 'group-1',
+      state: ConsumerGroupState.STABLE,
+      partitions: [{ topic: 'orders', partition: 0 }],
+    });
+
+    render(
+      <BatchActionsBar rows={selectedRows} resetRowSelection={jest.fn()} />
+    );
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Reset selected offsets' })
+    );
+    await userEvent.type(
+      screen.getByLabelText('Type RESET to confirm'),
+      'RESET'
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => {
+      expect(getConsumerGroup).toHaveBeenCalledWith({
+        clusterName: 'cluster1',
+        id: 'group-1',
+      });
+    });
+    expect(resetConsumerGroupOffsets).not.toHaveBeenCalled();
   });
 });

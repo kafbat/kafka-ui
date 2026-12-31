@@ -6,6 +6,7 @@ import {
   ConsumerGroupDetails,
   ConsumerGroupOffsetsReset,
   ConsumerGroupOffsetsResetType,
+  ConsumerGroupState,
   ResourceType,
 } from 'generated-sources';
 import { consumerGroupsApiClient } from 'lib/api';
@@ -44,6 +45,9 @@ const resetTypes = [
   ConsumerGroupOffsetsResetType.TIMESTAMP,
 ];
 
+const isBatchActionEligible = (state?: ConsumerGroupState) =>
+  state === ConsumerGroupState.EMPTY || state === ConsumerGroupState.DEAD;
+
 const getErrorMessage = (error: unknown) => {
   if (
     typeof error === 'object' &&
@@ -75,7 +79,9 @@ const BatchActionsBar: React.FC<BatchActionsBarProps> = ({
   const { isReadOnly } = useContext(ClusterContext);
   const { roles, rbacFlag } = useUserInfo();
   const queryClient = useQueryClient();
-  const selectedGroups = rows.map(({ original }) => original);
+  const selectedGroups = rows
+    .map(({ original }) => original)
+    .filter(({ state }) => isBatchActionEligible(state));
   const [action, setAction] = useState<BatchAction | null>(null);
   const [resetType, setResetType] = useState<ConsumerGroupOffsetsResetType>(
     ConsumerGroupOffsetsResetType.EARLIEST
@@ -126,6 +132,19 @@ const BatchActionsBar: React.FC<BatchActionsBarProps> = ({
     const results = await Promise.all(
       selectedGroups.map(async ({ groupId }) => {
         try {
+          const currentGroup = await apiFetch(() =>
+            consumerGroupsApiClient.getConsumerGroup({
+              clusterName,
+              id: groupId,
+            })
+          );
+          if (!isBatchActionEligible(currentGroup.state)) {
+            return {
+              target: groupId,
+              message: 'Group is no longer empty or dead.',
+            };
+          }
+
           await apiFetch(() =>
             consumerGroupsApiClient.deleteConsumerGroup({
               clusterName,
@@ -172,6 +191,18 @@ const BatchActionsBar: React.FC<BatchActionsBarProps> = ({
           return {
             completed: 0,
             failures: [{ target: groupId, message: getErrorMessage(error) }],
+          };
+        }
+
+        if (!isBatchActionEligible(groupDetails.state)) {
+          return {
+            completed: 0,
+            failures: [
+              {
+                target: groupId,
+                message: 'Group is no longer empty or dead.',
+              },
+            ],
           };
         }
 

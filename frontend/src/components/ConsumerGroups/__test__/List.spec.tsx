@@ -2,11 +2,13 @@ import React from 'react';
 import { screen, within } from '@testing-library/react';
 import { render } from 'lib/testHelpers';
 import userEvent from '@testing-library/user-event';
+import { useNavigate } from 'react-router-dom';
 import {
   useConsumerGroups,
   useGetConsumerGroupsLag,
 } from 'lib/hooks/api/consumers';
 import List from 'components/ConsumerGroups/List';
+import { clusterConsumerGroupDetailsPath } from 'lib/paths';
 
 // Mock hooks
 jest.mock('lib/hooks/api/consumers', () => ({
@@ -17,14 +19,18 @@ jest.mock('lib/hooks/api/consumers', () => ({
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useSearchParams: () => [new URLSearchParams(), jest.fn()],
-  useNavigate: () => jest.fn(),
+  useNavigate: jest.fn(),
 }));
 
+const mockNavigate = jest.fn();
+const mockUseNavigate = useNavigate as jest.Mock;
 const mockUseConsumerGroups = useConsumerGroups as jest.Mock;
 const mockUseConsumerGroupsLag = useGetConsumerGroupsLag as jest.Mock;
 
 describe('ConsumerGroups List', () => {
   beforeEach(() => {
+    mockNavigate.mockClear();
+    mockUseNavigate.mockReturnValue(mockNavigate);
     mockUseConsumerGroups.mockImplementation(() => ({
       data: {
         consumerGroups: [
@@ -113,5 +119,15 @@ describe('ConsumerGroups List', () => {
     expect(confirmButton).toBeEnabled();
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  });
+
+  it('navigates to group details when clicking a row outside its checkbox', async () => {
+    render(<List />);
+
+    await userEvent.click(screen.getByRole('row', { name: /empty-group/ }));
+
+    expect(mockNavigate).toHaveBeenCalledWith(
+      clusterConsumerGroupDetailsPath(undefined, 'empty-group')
+    );
   });
 });
