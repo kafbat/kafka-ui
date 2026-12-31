@@ -7,6 +7,7 @@ import static org.apache.kafka.common.ConsumerGroupState.EMPTY;
 
 import com.google.common.base.Preconditions;
 import io.kafbat.ui.exception.NotFoundException;
+import io.kafbat.ui.exception.TopicNotFoundException;
 import io.kafbat.ui.exception.ValidationException;
 import io.kafbat.ui.model.KafkaCluster;
 import jakarta.annotation.Nullable;
@@ -47,7 +48,8 @@ public class OffsetsResetService {
                                                   @Nullable Collection<Integer> partitions,
                                                   OffsetSpec spec) {
     if (partitions == null) {
-      return client.listTopicOffsets(topic, spec, true);
+      return client.listTopicOffsets(topic, spec, true)
+          .switchIfEmpty(Mono.error(new TopicNotFoundException()));
     }
     return client.listOffsets(
         partitions.stream().map(idx -> new TopicPartition(topic, idx)).collect(toSet()),

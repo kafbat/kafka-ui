@@ -9,7 +9,9 @@ import {
 } from 'generated-sources';
 import { consumerGroupsApiClient } from 'lib/api';
 import { render } from 'lib/testHelpers';
-import BatchActionsBar from 'components/ConsumerGroups/BatchActionsBar';
+import BatchActionsBar, {
+  getLocalDateTime,
+} from 'components/ConsumerGroups/BatchActionsBar';
 
 jest.mock('lib/api', () => ({
   consumerGroupsApiClient: {
@@ -198,5 +200,12 @@ describe('ConsumerGroups BatchActionsBar', () => {
       });
     });
     expect(resetConsumerGroupOffsets).not.toHaveBeenCalled();
+  });
+
+  it('formats local time using the current timezone offset', () => {
+    const date = new Date('2026-03-08T07:30:00.000Z');
+    jest.spyOn(date, 'getTimezoneOffset').mockReturnValue(240);
+
+    expect(getLocalDateTime(date)).toBe('2026-03-08T03:30');
   });
 });

@@ -65,10 +65,11 @@ const getErrorMessage = (error: unknown) => {
   return 'Unexpected error';
 };
 
-const getLocalDateTime = () => {
-  const date = new Date();
-  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
-  return date.toISOString().slice(0, 16);
+export const getLocalDateTime = (date = new Date()) => {
+  const localDate = new Date(
+    date.getTime() - date.getTimezoneOffset() * 60_000
+  );
+  return localDate.toISOString().slice(0, 16);
 };
 
 const BatchActionsBar: React.FC<BatchActionsBarProps> = ({
