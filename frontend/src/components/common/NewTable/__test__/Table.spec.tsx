@@ -357,12 +357,18 @@ describe('Table', () => {
       expect(rows.length).toEqual(data.length + 1);
       await userEvent.click(rows[1]);
     });
-    it('does not handle onRowClick if enableRowSelection', async () => {
+    it('handles row clicks but not checkbox clicks if enableRowSelection', async () => {
+      onRowClick.mockClear();
       renderComponent({ onRowClick, enableRowSelection: true });
       const rows = screen.getAllByRole('row');
+      const checkboxes = screen.getAllByRole('checkbox');
       expect(rows.length).toEqual(data.length + 1);
       await userEvent.click(rows[1]);
-      expect(onRowClick).not.toHaveBeenCalled();
+      expect(onRowClick).toHaveBeenCalledTimes(1);
+
+      await userEvent.click(checkboxes[2]);
+      expect(checkboxes[2]).toBeChecked();
+      expect(onRowClick).toHaveBeenCalledTimes(1);
     });
     it('does not handle onRowClick if expandable rows', async () => {
       renderComponent({ onRowClick, getRowCanExpand: () => true });

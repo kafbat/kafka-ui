@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.kafbat.ui.AbstractIntegrationTest;
 import io.kafbat.ui.exception.NotFoundException;
+import io.kafbat.ui.exception.TopicNotFoundException;
 import io.kafbat.ui.exception.ValidationException;
 import io.kafbat.ui.model.KafkaCluster;
 import java.time.Duration;
@@ -80,6 +81,24 @@ class OffsetsResetServiceTest extends AbstractIntegrationTest {
     for (Mono<?> mono : expectedNotFound) {
       StepVerifier.create(mono)
           .expectErrorMatches(t -> t instanceof NotFoundException)
+          .verify();
+    }
+  }
+
+  @Test
+  void failsIfTopicDoesNotExistWhenResettingAllPartitions() {
+    String missingTopic = "OffsetsResetServiceTestMissingTopic-" + UUID.randomUUID();
+
+    List<Mono<?>> expectedNotFound = List.of(
+        offsetsResetService.resetToEarliest(cluster, groupId, missingTopic, null),
+        offsetsResetService.resetToLatest(cluster, groupId, missingTopic, null),
+        offsetsResetService.resetToTimestamp(
+            cluster, groupId, missingTopic, null, System.currentTimeMillis())
+    );
+
+    for (Mono<?> mono : expectedNotFound) {
+      StepVerifier.create(mono)
+          .expectErrorMatches(t -> t instanceof TopicNotFoundException)
           .verify();
     }
   }

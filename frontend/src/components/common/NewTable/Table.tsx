@@ -296,8 +296,15 @@ function Table<TData>({
   }, [table.getState().columnFilters]);
 
   const handleRowClick = (row: Row<TData>) => (e: React.MouseEvent) => {
-    // If row selection is enabled do not handle row click.
-    if (enableRowSelection) return undefined;
+    if (enableRowSelection) {
+      const { target } = e;
+      if (
+        target instanceof Element &&
+        target.closest('a, button, input, select, textarea, [role="checkbox"]')
+      ) {
+        return undefined;
+      }
+    }
 
     // If row can be expanded do not handle row click.
     if (row.getCanExpand()) {
